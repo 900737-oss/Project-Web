@@ -25,6 +25,32 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class OpenGraphClientTests {
     @Test
+    fun `headers and a partial body do not bypass the complete download deadline`() {
+        val release = CountDownLatch(1)
+        val server =
+            server { exchange ->
+                exchange.sendResponseHeaders(200, 1_000)
+                exchange.responseBody.write("<html>".toByteArray())
+                exchange.responseBody.flush()
+                try {
+                    release.await(10, TimeUnit.SECONDS)
+                } finally {
+                    exchange.close()
+                }
+            }
+        try {
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+                val failure = assertThrows<OpenGraphFetchException> { client().fetch(server.url) }
+                assertInstanceOf(HttpTimeoutException::class.java, failure.cause)
+                assertEquals(1L, release.count, "the failure must occur before the server unblocks")
+            }
+        } finally {
+            release.countDown()
+            server.stop()
+        }
+    }
+
+    @Test
     fun `fetches open graph metadata from a local page`() {
         val server =
             server { exchange ->

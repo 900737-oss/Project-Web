@@ -18,6 +18,11 @@ java {
     }
 }
 
+// Kotlin's source directory also contains the package-level Java annotations.
+sourceSets.main {
+    java.srcDir("src/main/kotlin")
+}
+
 kotlin {
     jvmToolchain(25)
     compilerOptions {
@@ -33,6 +38,7 @@ dependencies {
     implementation(platform(libs.jmolecules.bom))
 
     implementation(libs.spring.boot.starter.webmvc)
+    implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation(libs.spring.boot.starter.data.jpa)
     implementation(libs.spring.boot.starter.data.redis)
     implementation(libs.spring.boot.starter.jdbc)
@@ -79,7 +85,7 @@ tasks.withType<Test> {
     )
 }
 
-val modulithModules = listOf("links", "clicks", "analytics", "preview")
+val modulithModules = listOf("links", "clicks", "analytics", "preview", "delivery")
 
 val jacocoModuleReports =
     modulithModules.map { module ->
@@ -117,6 +123,7 @@ tasks.jacocoTestCoverageVerification {
     violationRules {
         rule {
             limit {
+                counter = "LINE"
                 minimum = "0.60".toBigDecimal() // 60% line coverage
             }
         }

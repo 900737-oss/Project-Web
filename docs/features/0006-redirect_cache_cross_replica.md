@@ -137,3 +137,19 @@ These are claimed grades supported by the verification recorded above.
 - **Tools / skills:** Copilot SDK in VS Code; Cursor agent; OpenAI Codex.
 - **Used for:** implementation, tests, documentation, cache invalidation, durable RabbitMQ externalization of `ShortUrlUpdatedEvent`, the instructor's 404/410 and concurrency corrections, the coverage extension with real Redis transaction and Pub/Sub tests, and verification of the revised wording with a cached-Location regression test on 2026-11-22.
 - **Human-reviewed:** the original implementation and historical Compose verification were reviewed; the revised contract and test results require review.
+
+## Technical completion — 30 November 2026
+
+The original acceptance criteria remain applicable. [ADR 0006](../adr/0006-redis-redirect-cache.md) records the cache, invalidation and conditional HTTP metadata decisions. Shared durable publication recovery is documented in [ADR 0008](../adr/0008-click-logged-broker.md#shared-publication-recovery-features-0004-0006-and-0008).
+
+### Call-Return web protocol: HTTP caching and conditional GET
+
+- `GET /api/link/{hash}` returns `{hash,target,active}` with a strong ETag and `Cache-Control: no-cache`.
+- A matching `If-None-Match` returns 304 with an empty body on either replica. Weak validators and wildcard matching use Spring MVC's conditional-request implementation.
+- Every reuse revalidates; deactivation changes the representation/ETag before the successful response is observed by subsequent requests. Unknown hashes return complete 404 Problem Details.
+- Metadata reads reuse the existing coordinated Redis cache for active targets and never publish a click. The redirect endpoint remains 307 and records each actual redirect.
+- Redirect errors distinguish 404 and 410 with all five required Problem Details fields. The shared recovery module retries deactivation publications after broker recovery so analytics becomes inactive as well.
+
+Verification: `HttpContractTests`, `RedirectCacheHitTests`, the existing cache/concurrency suites, `ClickBrokerDowntimeTests`, and `docker compose --profile verify run --rm acceptance`. Final command results are recorded in [technical validation](../technical-validation-2026-11-30.md).
+
+AI disclosure for this completion: OpenAI Codex assisted with HTTP contracts, metadata validators, regression tests and documentation. Automated validation is recorded separately; human review of these new changes is pending.

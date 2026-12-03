@@ -75,3 +75,19 @@ while avoiding unreachable Kotlin bytecode after a `Nothing`-returning helper.
 - **Tools / skills:** Cursor (Composer agent); OpenAI Codex.
 - **Used for:** design of the `preview` module and broker path, implementation, tests, Compose wiring and a part of documentation. On 2026-11-21, Codex added HTTP failure, size limit, redirect, parser fallback and retry tests, and replaced the throwing helper with explicit throws so JaCoCo can record those executed paths.
 - **Human-reviewed:** The original implementation and commands were reviewed by the feature owner. The 2026-11-21 coverage additions and exception refactor require human review.
+
+## Technical completion — 30 November 2026
+
+The original acceptance criteria remain applicable. [ADR 0004](../adr/0004-link-preview-broker.md) records the preview-specific decisions, including SSE and the bounded fetch. Shared durable publication recovery is documented in [ADR 0008](../adr/0008-click-logged-broker.md#shared-publication-recovery-features-0004-0006-and-0008).
+
+### Event-Based web protocol: SSE
+
+- `GET /api/preview/{hash}/events`, `Accept: text/event-stream`, sends the current preview followed by committed state changes; READY/FAILED closes the stream.
+- Both Compose replicas and the load balancer receive the result over the same connection. Redis relays live notifications between replicas; the server does not poll storage.
+- A reconnect receives the current snapshot. The API does not promise historical replay. Connections expire after 60 seconds and send keepalive comments every 15 seconds.
+- A response that sends headers and stalls its body is cancelled by the two-second complete-download deadline. The row reaches FAILED inside the original 20-second acceptance window.
+- Durable preview publications created while Rabbit is unavailable are now automatically retried by `delivery` after recovery.
+
+Verification: `OpenGraphClientTests`, `RealtimeTransportTests`, `ClickBrokerDowntimeTests`, and `docker compose --profile verify run --rm acceptance`. Final command results are recorded in [technical validation](../technical-validation-2026-11-30.md).
+
+AI disclosure for this completion: OpenAI Codex assisted with HTTP/deadline fixes, SSE and cross-replica delivery, regression tests and documentation. Validation is automated by the commands above; human review of these new changes is pending and is not claimed by the agent.

@@ -23,6 +23,17 @@ import java.util.Optional
 
 class RedirectCacheHitTests {
     @Test
+    fun `metadata revalidation reuses the shared cache without logging a click`() {
+        val store = mock(ShortUrlStore::class.java)
+        val events = mock(ApplicationEventPublisher::class.java)
+        val service = LinkService(store, InMemoryRedirectCache(), UrlValidator { true }, ShortCodeSource { "meta" }, events)
+        `when`(store.findByHash("meta")).thenReturn(Optional.of(ShortUrl("meta", "https://example.com/meta")))
+        repeat(2) { assertEquals(true, service.find("meta").active) }
+        verify(store, times(1)).findByHash("meta")
+        org.mockito.Mockito.verifyNoInteractions(events)
+    }
+
+    @Test
     fun `a later HTTP redirect uses the cached Location without another database lookup`() {
         val hash = "cached-link"
         val target = "https://example.com/cached-target"

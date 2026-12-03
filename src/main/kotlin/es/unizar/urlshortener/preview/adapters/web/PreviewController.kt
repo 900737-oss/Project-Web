@@ -4,6 +4,7 @@ import es.unizar.urlshortener.preview.application.GetLinkPreview
 import es.unizar.urlshortener.preview.application.LinkPreview
 import es.unizar.urlshortener.preview.application.LinkPreviewStatus
 import es.unizar.urlshortener.preview.application.PreviewNotFoundException
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
@@ -26,7 +27,18 @@ data class LinkPreviewResponse(
 @RestController
 class PreviewController(
     private val getLinkPreview: GetLinkPreview,
+    private val streams: PreviewStreams,
 ) {
+    @GetMapping("/api/preview/{hash}/events", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
+    fun events(
+        @PathVariable hash: String,
+    ): ResponseEntity<org.springframework.web.servlet.mvc.method.annotation.SseEmitter> =
+        ResponseEntity
+            .ok()
+            .header("Cache-Control", "no-store")
+            .header("X-Accel-Buffering", "no")
+            .body(streams.open(hash))
+
     @GetMapping("/api/preview/{hash}")
     fun preview(
         @PathVariable hash: String,
@@ -36,7 +48,10 @@ class PreviewController(
     }
 
     @ExceptionHandler(PreviewNotFoundException::class)
-    fun notFound(ex: PreviewNotFoundException): ResponseEntity<ProblemDetail> {
+    fun notFound(
+        ex: PreviewNotFoundException,
+        request: HttpServletRequest,
+    ): ResponseEntity<ProblemDetail> {
         val problem =
             ProblemDetail.forStatusAndDetail(
                 HttpStatus.NOT_FOUND,
@@ -44,7 +59,7 @@ class PreviewController(
             )
         problem.type = URI.create("https://api.urlshortener.unizar.es/problems/preview-not-found")
         problem.title = "Preview Not Found"
-        problem.instance = URI.create("/api/preview/${ex.hash}")
+        problem.instance = URI.create(request.requestURI)
         return ResponseEntity
             .status(HttpStatus.NOT_FOUND)
             .contentType(MediaType.APPLICATION_PROBLEM_JSON)
@@ -52,7 +67,7 @@ class PreviewController(
     }
 }
 
-private fun LinkPreview.toResponse() =
+internal fun LinkPreview.toResponse() =
     LinkPreviewResponse(
         hash = hash,
         status = status,

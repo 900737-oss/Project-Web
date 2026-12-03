@@ -17,9 +17,9 @@ Each row below is a **grown** feature: a card copied from the Feature Catalogue,
 | --- | --- | --- | --- |
 | [docs/features/0004-link_preview_open_graph.md](docs/features/0004-link_preview_open_graph.md) | preview | 21 | Y |
 | [docs/features/0005-csv-upload.md](docs/features/0005-csv-upload.md) | links | 13 | Y |
-| [docs/features/0006-redirect_cache_cross_replica.md](docs/features/0006-redirect_cache_cross_replic.md) | links | 21 | Y |
+| [docs/features/0006-redirect_cache_cross_replica.md](docs/features/0006-redirect_cache_cross_replica.md) | links | 21 | Y |
 | [docs/features/0007-qr_code.md](docs/features/0007-qr_code.md) | links | 8 | N |
-| [docs/features/0008-async_click_ingestion.md](docs/features/0008-async_click_ingestion.md) | 21 | clicks | Y |
+| [docs/features/0008-async_click_ingestion.md](docs/features/0008-async_click_ingestion.md) | clicks | 21 | Y |
 
 ## Budget
 

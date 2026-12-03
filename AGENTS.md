@@ -33,6 +33,7 @@ Each package below is a **Modulith application module**. Own your feature in one
 | `clicks`    | Append-only click log (`Click`); type `ClickLoggedEvent` lives here                  | Totals / `/api/stats`; publishing the click event |
 | `analytics` | Per-hash counters (`LinkStats`, `UpdateLinkStats`, `GetLinkStats`)                  | Raw click rows               |
 | `preview`   | Open Graph previews and asynchronous fetching                                      | Link records or other modules' persistence |
+| `delivery`  | Retry incomplete public integration-event publications (transport infrastructure) | Business records or another module's internal API |
 
 ### HTTP API
 
@@ -50,13 +51,15 @@ Each package below is a **Modulith application module**. Own your feature in one
 | `ClickLoggedEvent` | `clicks` | `links` (`LinkService.redirect`) | After a successful redirect lookup | `hash`, `occurredAt`, `eventId` (consumers ignore repeats; [ADR 0002](docs/adr/0002-atomic-upserts.md)); with `--profile broker`, Modulith externalizes it to RabbitMQ ([ADR 0008](docs/adr/0008-click-logged-broker.md)) |
 | `ShortUrlUpdatedEvent` | `links` | `links` (`LinkService.deactivate`) | After a short URL is deactivated | `hash`, `active`, `updatedAt` ([ADR 0006](docs/adr/0006-redis-redirect-cache.md)) |
 | `LinkPreviewRequestedEvent` | `links` | `links` (`LinkService.create`) | After a short URL is stored | `hash`, `target`, `eventId` ([ADR 0004](docs/adr/0004-link-preview-broker.md)) |
+| `PreviewChangedEvent` | `preview` | `preview` | Saved preview state; web notification runs asynchronously after commit | `hash` ([ADR 0004](docs/adr/0004-link-preview-broker.md)) |
+| `LinkStatsChangedEvent` | `analytics` | `analytics` | Changed counters/active state; web notification runs asynchronously after commit | `hash` ([ADR 0008](docs/adr/0008-click-logged-broker.md)) |
 
 | Module | Publishes | Consumes |
 | --- | --- | --- |
 | `links` | `ShortUrlCreatedEvent`, `ClickLoggedEvent`, `ShortUrlUpdatedEvent`, `LinkPreviewRequestedEvent` | `ShortUrlUpdatedEvent` for redirect-cache invalidation |
 | `clicks` | — | `ClickLoggedEvent` in-process via `ClickRecorder` (`!broker`); via RabbitMQ queue `urlshortener.clicks.click-logged` (`broker`) |
-| `analytics` | — | `ShortUrlCreatedEvent` in-process; `ClickLoggedEvent` in-process via `InProcessClickLoggedListener` (`!broker`) or RabbitMQ queue `urlshortener.analytics.click-logged` (`broker`); `ShortUrlUpdatedEvent` in-process or via RabbitMQ |
-| `preview` | — | `ShortUrlCreatedEvent` in-process; `LinkPreviewRequestedEvent` via RabbitMQ |
+| `analytics` | `LinkStatsChangedEvent` | `ShortUrlCreatedEvent` in-process; `ClickLoggedEvent` in-process via `InProcessClickLoggedListener` (`!broker`) or RabbitMQ queue `urlshortener.analytics.click-logged` (`broker`); `ShortUrlUpdatedEvent` in-process or via RabbitMQ; own change notifications |
+| `preview` | `PreviewChangedEvent` | `ShortUrlCreatedEvent` in-process; `LinkPreviewRequestedEvent` via RabbitMQ; own change notifications |
 
 **Do not confuse:** `clicks` = permanent log (many rows per hash); `analytics` = one `LinkStats` row per hash. Sole exception: `analytics` keeps processed `ClickLoggedEvent` ids (no hash) for deduplication, pruned after `urlshortener.analytics.processed-click-retention` ([ADR 0002](docs/adr/0002-atomic-upserts.md)). Growing a feature? Put it in the module that owns that data, or add a new module + ADR.
 

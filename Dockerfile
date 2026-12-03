@@ -1,7 +1,8 @@
 FROM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 COPY . .
-RUN sed -i 's/\r$//' gradlew \
+RUN --mount=type=cache,target=/root/.gradle \
+    sed -i 's/\r$//' gradlew \
     && chmod +x gradlew \
     && ./gradlew --no-daemon bootJar
 

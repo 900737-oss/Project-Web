@@ -93,3 +93,19 @@ The acceptance criteria include the existing acceptance criteria that do not con
 #### Events
 
 - [x] One redirect increases `totalClicks` by 1. Delivering the same `eventId` twice leaves the count unchanged
+
+## Technical completion — 30 November 2026
+
+The original acceptance criteria remain applicable. [ADR 0008](../adr/0008-click-logged-broker.md) records the durable ingestion, WebSocket and shared publication-recovery decisions.
+
+### Data Flow web protocol: bidirectional WebSocket
+
+- Open `ws://localhost:8080/api/stats/live/socket` (real HTTP upgrade 101). `analytics` owns the live totals adapter; `clicks` continues to own the permanent log.
+- Send JSON commands such as `{"action":"subscribe","hash":"1000"}`, `unsubscribe`, `snapshot`, and `ping`. Receive `stats` frames containing `hash`, `totalClicks`, and `active`, plus acknowledgements or structured errors.
+- Committed counter/deactivation changes push a fresh snapshot to clients connected to either replica, including through nginx. No timer polls statistics storage. Duplicate durable click delivery does not increment the counter twice; unchanged snapshots are suppressed per subscription.
+- Connections, per-session subscriptions, incoming message size and outbound buffers are bounded. Native server pings keep idle connections alive. Reconnect and resubscribe to resynchronize; this is a live snapshot channel, not historical replay.
+- Shared retry infrastructure now belongs to `delivery`. The specific instructor proposal externalizes the existing ClickLoggedEvent; no redundant renamed click event is added. ADR 0008 records the interpretation of the general new-event wording.
+
+Verification: `RealtimeTransportTests`, `ClickBrokerDowntimeTests`, the existing ingestion/idempotency suites, and `docker compose --profile verify run --rm acceptance`. Final command results are recorded in [technical validation](../technical-validation-2026-11-30.md).
+
+AI disclosure for this completion: OpenAI Codex assisted with WebSocket commands, after-commit notifications, durable publication recovery, tests and documentation. Automated validation is recorded separately; human review of these new changes is pending.

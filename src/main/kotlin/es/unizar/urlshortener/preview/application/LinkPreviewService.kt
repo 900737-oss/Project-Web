@@ -1,15 +1,19 @@
 package es.unizar.urlshortener.preview.application
 
+import es.unizar.urlshortener.preview.PreviewChangedEvent
 import io.github.oshai.kotlinlogging.KotlinLogging
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 private val log = KotlinLogging.logger {}
 
+@org.jmolecules.architecture.hexagonal.Application
 @Service
 class LinkPreviewService(
     private val store: LinkPreviewStore,
     private val client: OpenGraphClient,
+    private val events: ApplicationEventPublisher,
 ) : RecordPendingLinkPreview,
     GetLinkPreview,
     FetchLinkPreview {
@@ -19,6 +23,7 @@ class LinkPreviewService(
         target: String,
     ): Boolean {
         if (!store.insertPending(hash, target)) return false
+        events.publishEvent(PreviewChangedEvent(hash))
         log.info { "preview pending for $hash" }
         return true
     }
@@ -55,5 +60,6 @@ class LinkPreviewService(
             )
             log.info { "preview failed for $hash" }
         }
+        events.publishEvent(PreviewChangedEvent(hash))
     }
 }

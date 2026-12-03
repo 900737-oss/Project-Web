@@ -1,7 +1,7 @@
 /**
  * Application services and ports for the preview module.
  */
-@Application
+@Port
 package es.unizar.urlshortener.preview.application;
 
-import org.jmolecules.architecture.hexagonal.Application;
+import org.jmolecules.architecture.hexagonal.Port;

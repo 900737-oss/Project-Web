@@ -2,17 +2,13 @@ package es.unizar.urlshortener.links.adapters.web
 
 import es.unizar.urlshortener.links.application.CreateShortUrl
 import es.unizar.urlshortener.links.application.DeactivateShortUrl
-import es.unizar.urlshortener.links.application.InvalidUrlException
-import es.unizar.urlshortener.links.application.LinkGoneException
-import es.unizar.urlshortener.links.application.LinkNotFoundException
 import es.unizar.urlshortener.links.application.RedirectShortUrl
+import es.unizar.urlshortener.problemResponse
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
-import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
-import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -70,25 +66,13 @@ class LinkController(
     fun deactivate(
         @PathVariable hash: String,
         @RequestHeader(name = "X-Admin-Token", required = false) providedToken: String?,
-    ): ResponseEntity<Map<String, String>> {
+    ): ResponseEntity<*> {
         if (!isAuthorized(providedToken)) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(mapOf("error" to "unauthorized"))
+            return problemResponse(HttpStatus.UNAUTHORIZED, "A valid X-Admin-Token is required", "/api/link/$hash/deactivate")
         }
         deactivateShortUrl.deactivate(hash)
-        return ResponseEntity.noContent().build()
+        return ResponseEntity.noContent().build<Void>()
     }
-
-    @ExceptionHandler(InvalidUrlException::class)
-    fun invalidUrl(ex: InvalidUrlException): ResponseEntity<Map<String, String>> =
-        ResponseEntity.badRequest().body(mapOf("error" to (ex.message ?: "invalid url")))
-
-    @ExceptionHandler(LinkNotFoundException::class)
-    fun notFound(ex: LinkNotFoundException): ResponseEntity<ProblemDetail> =
-        ResponseEntity.of(ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.message ?: "not found")).build()
-
-    @ExceptionHandler(LinkGoneException::class)
-    fun gone(ex: LinkGoneException): ResponseEntity<ProblemDetail> =
-        ResponseEntity.of(ProblemDetail.forStatusAndDetail(HttpStatus.GONE, ex.message ?: "link deactivated")).build()
 
     private fun isAuthorized(providedToken: String?): Boolean {
         if (adminToken.isBlank() || providedToken.isNullOrBlank()) return false

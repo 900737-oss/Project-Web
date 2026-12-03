@@ -28,6 +28,6 @@ Empty “we followed the seed” is not enough when you grow features or change 
 
 ## Recorded grown decisions
 
-- [0004](0004-link-preview-broker.md) — preview module and broker-backed fetch (feature 0004).
-- [0006](0006-redis-redirect-cache.md) — shared Redis redirect cache (feature 0006).
-- [0008](0008-click-logged-broker.md) — externalize `ClickLoggedEvent` through RabbitMQ (feature 0008).
+- [0004](0004-link-preview-broker.md) — preview module, bounded broker-backed fetch and SSE (feature 0004).
+- [0006](0006-redis-redirect-cache.md) — shared Redis redirect cache, invalidation and conditional HTTP metadata (feature 0006).
+- [0008](0008-click-logged-broker.md) — durable click ingestion and WebSocket (feature 0008); also owns the shared publication-recovery decision referenced by 0004 and 0006.

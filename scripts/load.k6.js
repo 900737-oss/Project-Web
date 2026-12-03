@@ -13,17 +13,8 @@ import { textSummary } from "https://jslib.k6.io/k6-summary/0.1.0/index.js";
 export const options = {
   vus: Number(__ENV.VUS || 5),
   duration: __ENV.DURATION || "30s",
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // THRESHOLDS — Uncomment and tune for your load-compare evidence gates
-  // Docs: https://grafana.com/docs/k6/latest/using-k6/thresholds/
-  // ─────────────────────────────────────────────────────────────────────────
-  // thresholds: {
-  //   http_req_failed: ["rate<0.01"],        // <1% errors
-  //   http_req_duration: ["p(95)<500"],      // 95th percentile < 500ms
-  //   http_reqs: ["rate>50"],                // >50 RPS sustained
-  //   checks: ["rate>0.99"],                 // >99% checks pass
-  // },
+  // A failed acceptance check must also fail the command and CI.
+  thresholds: { checks: ["rate==1"] },
 
   // ─────────────────────────────────────────────────────────────────────────
   // SCENARIOS — Uncomment for ramp-up / spike / soak patterns

@@ -69,6 +69,11 @@ services:
       - "8080:80"
     volumes:
       - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/actuator/health/readiness || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 
   # Enabled in the default product stack; replicas share durable event delivery.
   rabbit:
@@ -97,6 +102,25 @@ services:
     environment:
       BASE_URL: http://lb
     command: ["run", "/scripts/load.k6.js"]
+
+  acceptance:
+    profiles: ["verify"]
+    image: python:3.13-alpine
+    depends_on:
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
+      lb:
+        condition: service_started
+    volumes:
+      - ./scripts:/scripts:ro
+    environment:
+      BASE_URL: http://lb
+      APP1_URL: http://app1:8080
+      APP2_URL: http://app2:8080
+      ADMIN_TOKEN: ${URLSHORTENER_ADMIN_TOKEN:-test-admin-token}
+    command: ["python", "-u", "/scripts/verify_protocols.py"]
 
 volumes:
   pgdata:

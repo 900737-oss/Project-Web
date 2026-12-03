@@ -1,6 +1,7 @@
 package es.unizar.urlshortener.links.application
 
 import es.unizar.urlshortener.links.domain.ShortUrl
+import org.jmolecules.architecture.hexagonal.Port
 import org.jmolecules.architecture.hexagonal.PrimaryPort
 import org.jmolecules.architecture.hexagonal.SecondaryPort
 import java.util.Optional
@@ -36,11 +37,13 @@ fun interface ShortCodeSource {
     fun next(): String
 }
 
+@Port
 data class CreatedShortUrl(
     val hash: String,
     val target: String,
 )
 
+@Port
 data class Redirection(
     val target: String,
 )
@@ -51,14 +54,17 @@ enum class DeactivationOutcome {
     NOT_FOUND,
 }
 
+@Port
 class InvalidUrlException(
     url: String,
 ) : RuntimeException("[$url] is not a supported URL")
 
+@Port
 class LinkNotFoundException(
     hash: String,
 ) : RuntimeException("[$hash] is not known")
 
+@Port
 class LinkGoneException(
     hash: String,
 ) : RuntimeException("[$hash] has been deactivated")
@@ -77,3 +83,15 @@ fun interface RedirectShortUrl {
 fun interface DeactivateShortUrl {
     fun deactivate(hash: String)
 }
+
+@PrimaryPort
+fun interface GetShortUrl {
+    fun find(hash: String): LinkDetails
+}
+
+@Port
+data class LinkDetails(
+    val hash: String,
+    val target: String,
+    val active: Boolean,
+)

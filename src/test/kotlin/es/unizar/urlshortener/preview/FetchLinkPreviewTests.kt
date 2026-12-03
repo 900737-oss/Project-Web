@@ -23,6 +23,7 @@ class FetchLinkPreviewTests {
         LinkPreviewService(
             store,
             client,
+            org.springframework.context.ApplicationEventPublisher { },
         )
 
     @Test
@@ -45,7 +46,7 @@ class FetchLinkPreviewTests {
         val html = "<html><head><title>Page title</title></head></html>"
         val parser = JsoupOpenGraphParser()
         val htmlClient = OpenGraphClient { parser.parse(html) }
-        val htmlFetch = LinkPreviewService(store, htmlClient)
+        val htmlFetch = LinkPreviewService(store, htmlClient, org.springframework.context.ApplicationEventPublisher { })
         store.insertPending("no-image", "https://example.com/no-image")
 
         htmlFetch.fetch("no-image", "https://example.com/no-image")
@@ -122,7 +123,12 @@ class FetchLinkPreviewTests {
     fun `a row removed before lookup is not fetched or recreated by saving`() {
         val disappeared = mock(LinkPreviewStore::class.java)
 
-        LinkPreviewService(disappeared, client).fetch("deleted", "https://example.com/story")
+        LinkPreviewService(
+            disappeared,
+            client,
+            org.springframework.context.ApplicationEventPublisher {
+            },
+        ).fetch("deleted", "https://example.com/story")
 
         assertEquals(0, client.calls)
         verify(disappeared).insertPending("deleted", "https://example.com/story")

@@ -3,6 +3,7 @@ package es.unizar.urlshortener.analytics.application
 import es.unizar.urlshortener.clicks.ClickLoggedEvent
 import es.unizar.urlshortener.links.ShortUrlCreatedEvent
 import es.unizar.urlshortener.links.ShortUrlUpdatedEvent
+import org.jmolecules.architecture.hexagonal.Port
 import org.jmolecules.architecture.hexagonal.PrimaryPort
 import org.jmolecules.architecture.hexagonal.SecondaryPort
 import java.time.Duration
@@ -10,6 +11,7 @@ import java.time.Instant
 import java.util.UUID
 
 /** Per-hash click totals (one row per short URL). Not the permanent click log. */
+@Port
 data class LinkStats(
     val hash: String,
     val totalClicks: Long,

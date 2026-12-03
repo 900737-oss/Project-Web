@@ -1,8 +1,10 @@
 package es.unizar.urlshortener.preview.application
 
+import org.jmolecules.architecture.hexagonal.Port
 import org.jmolecules.architecture.hexagonal.PrimaryPort
 import org.jmolecules.architecture.hexagonal.SecondaryPort
 
+@Port
 enum class LinkPreviewStatus {
     PENDING,
     READY,
@@ -10,6 +12,7 @@ enum class LinkPreviewStatus {
 }
 
 /** One preview row per short URL. Owned by the preview module. */
+@Port
 data class LinkPreview(
     val hash: String,
     val target: String,
@@ -66,6 +69,7 @@ fun interface FetchLinkPreview {
     )
 }
 
+@Port
 class PreviewNotFoundException(
     val hash: String,
 ) : RuntimeException("No preview is stored for $hash")

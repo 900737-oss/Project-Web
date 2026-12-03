@@ -1,7 +1,9 @@
 package es.unizar.urlshortener.clicks
 
 import com.jayway.jsonpath.JsonPath.read
+import com.sun.net.httpserver.HttpServer
 import es.unizar.urlshortener.RabbitContainer
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
@@ -21,6 +23,8 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.rabbitmq.RabbitMQContainer
+import java.net.InetSocketAddress
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 /**
@@ -33,9 +37,53 @@ import java.util.concurrent.TimeUnit
 @AutoConfigureMockMvc
 @Import(RabbitContainer::class)
 @TestPropertySource(
-    properties = ["urlshortener.clicks.incomplete-publication-resubmit-delay-ms=1000"],
+    properties = ["urlshortener.clicks.incomplete-publication-resubmit-delay-ms=1000", "urlshortener.admin.token=test-admin-token"],
 )
 class ClickBrokerDowntimeTests {
+    @Test
+    fun `preview and deactivation publications recover without restarting or replaying requests`() {
+        val page = recoveryPage()
+        try {
+            val hash = createWhileBrokerDown("http://127.0.0.1:${page.address.port}/")
+            awaitRabbitPublishWorks()
+            awaitIngested(hash, clicks = 1)
+            await().atMost(Duration.ofSeconds(30)).until {
+                val preview = mockMvc.perform(get("/api/preview/$hash")).andReturn().response
+                val stats = mockMvc.perform(get("/api/stats/$hash")).andReturn().response
+                preview.status == 200 &&
+                    read<String>(preview.contentAsString, "$.status") == "READY" &&
+                    !read<Boolean>(stats.contentAsString, "$.active")
+            }
+        } finally {
+            page.stop(0)
+        }
+    }
+
+    private fun recoveryPage(): HttpServer =
+        HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                val body = "<html><title>Recovered</title></html>".toByteArray()
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            start()
+        }
+
+    private fun createWhileBrokerDown(target: String): String {
+        stopRabbitApp()
+        try {
+            val hash = createLink(target)
+            mockMvc.perform(get("/$hash")).andExpect(status().isTemporaryRedirect)
+            mockMvc
+                .perform(post("/api/link/$hash/deactivate").header("X-Admin-Token", "test-admin-token"))
+                .andExpect(status().isNoContent)
+            mockMvc.perform(get("/$hash")).andExpect(status().isGone)
+            return hash
+        } finally {
+            startRabbitApp()
+        }
+    }
+
     @Autowired
     lateinit var mockMvc: MockMvc
 
@@ -69,7 +117,7 @@ class ClickBrokerDowntimeTests {
         }
 
         awaitRabbitPublishWorks()
-        // IncompleteClickLoggedRepublisher reenvía solos los eventos pendientes.
+        // The delivery module resubmits durable integration events automatically.
         awaitIngested(hash, clicks = 1)
     }
 

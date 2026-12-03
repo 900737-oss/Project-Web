@@ -155,3 +155,13 @@ Full rules: [Group Project](https://moodle.unizar.es/add/course/section.php?id=1
 4. **Submit**: upload a zip of the working directory via Moodle by **2 October** (the zip includes `TEAM.md`).
 
 Fill `## Later` after the agreement, when a choice locks an ADR. By **23 October** (proof of concept): one grown event end to end, and `docker compose up` starts cleanly. By **27 November** (prototype): one grown feature at Level 3 or higher (weight ≥ 13), its acceptance criteria, and CI green. By the defence (**17–18 December**): qualities self-assessment and AI disclosure.
+
+## Web protocol acceptance (features 0004, 0006, 0008)
+
+- **0004 / Event-Based:** `GET /api/preview/{hash}/events` with `Accept: text/event-stream`; current snapshot followed by committed state changes, including across replicas.
+- **0006 / Call-Return:** `GET /api/link/{hash}` returns link metadata, `ETag` and `Cache-Control: no-cache`. Revalidate with `If-None-Match`; unchanged metadata returns 304, deactivation changes the validator immediately.
+- **0008 / Data Flow:** `ws://localhost:8080/api/stats/live/socket`; JSON commands `subscribe`, `unsubscribe`, `snapshot` (with `hash`) and `ping`. The server pushes committed statistics to subscribed clients on both replicas, without database polling.
+
+Run `./gradlew check bootJar`, `docker compose up --build -d --wait`, `docker compose --profile verify run --rm acceptance`, then `docker compose --profile load run --rm k6`.
+
+See [ADR 0004](docs/adr/0004-link-preview-broker.md) for SSE, [ADR 0006](docs/adr/0006-redis-redirect-cache.md) for conditional HTTP metadata, and [ADR 0008](docs/adr/0008-click-logged-broker.md) for WebSocket and the shared durable publication-recovery policy. Each feature's ADR records ownership, alternatives, limits and evidence. [Technical validation](docs/technical-validation-2026-11-30.md) records the executed results. The streaming extensions preserve the original feature contracts. The remaining grown features in the agreement and the excluded presentation/individual assessment sections are separate from this technical scope.

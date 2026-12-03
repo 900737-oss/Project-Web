@@ -7,3 +7,5 @@
 build
 TEAM.md
 *.iml
+output
+tmp

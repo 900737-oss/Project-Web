@@ -25,7 +25,10 @@ jobs:
       - name: Static analysis (detekt)
         run: ./gradlew detekt --no-daemon
 
-      - name: Test + Coverage (JaCoCo 60%)
+      - name: Require Docker for the integration tests
+        run: docker info
+
+      - name: Test + Coverage (JaCoCo 60% lines)
         run: ./gradlew check --no-daemon
 
       - name: Upload coverage report
@@ -37,3 +40,20 @@ jobs:
 
       - name: BootJar
         run: ./gradlew bootJar --no-daemon
+
+      - name: Build and start the complete product
+        run: docker compose up --build -d --wait --wait-timeout 240
+
+      - name: HTTP, SSE and WebSocket acceptance on both replicas
+        run: docker compose --profile verify run --rm acceptance
+
+      - name: Product load test
+        run: docker compose --profile load run --rm k6
+
+      - name: Product logs
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop the disposable CI product
+        if: always()
+        run: docker compose down --volumes --remove-orphans

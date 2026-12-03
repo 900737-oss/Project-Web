@@ -19,18 +19,27 @@ class LinkService(
     private val events: ApplicationEventPublisher,
 ) : CreateShortUrl,
     RedirectShortUrl,
-    DeactivateShortUrl {
+    DeactivateShortUrl,
+    GetShortUrl {
     @Transactional
     override fun create(url: String): CreatedShortUrl {
         val trimmed = url.trim()
-        require(trimmed.isNotEmpty()) { "url must not be blank" }
-        if (!validator.isValid(trimmed)) {
+        if (trimmed.isEmpty() || !validator.isValid(trimmed)) {
             throw InvalidUrlException(trimmed)
         }
         val stored = store.insert(ShortUrl(hash = codes.next(), target = trimmed))
         events.publishEvent(ShortUrlCreatedEvent(hash = stored.hash, target = stored.target))
         events.publishEvent(LinkPreviewRequestedEvent(hash = stored.hash, target = stored.target))
         return CreatedShortUrl(hash = stored.hash, target = stored.target)
+    }
+
+    @Transactional
+    override fun find(hash: String): LinkDetails {
+        val cached = redirectCache.findTarget(hash)
+        if (cached.isPresent) return LinkDetails(hash, cached.get(), active = true)
+        val stored = store.findByHash(hash).orElseThrow { LinkNotFoundException(hash) }
+        if (stored.active) redirectCache.putTarget(hash, stored.target)
+        return LinkDetails(stored.hash, stored.target, stored.active)
     }
 
     @Transactional
