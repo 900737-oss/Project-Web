@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.context.ApplicationEventPublisher
+import java.time.Clock
 
 class LinkServiceValidationTests {
     @Test
@@ -20,7 +21,15 @@ class LinkServiceValidationTests {
         val validator = mock(UrlValidator::class.java)
         val codes = mock(ShortCodeSource::class.java)
         val events = mock(ApplicationEventPublisher::class.java)
-        val service = LinkService(store, cache, validator, codes, events)
+        val service =
+            LinkService(
+                store,
+                cache,
+                validator,
+                codes,
+                events,
+                Clock.systemUTC(),
+            )
 
         val failure = assertThrows(IllegalArgumentException::class.java) { service.create(" \t\n ") }
 

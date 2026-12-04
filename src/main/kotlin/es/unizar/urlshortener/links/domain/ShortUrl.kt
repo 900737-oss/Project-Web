@@ -7,4 +7,5 @@ data class ShortUrl(
     val target: String,
     val createdAt: Instant = Instant.now(),
     val active: Boolean = true,
+    val expiresAt: Instant? = null,
 )

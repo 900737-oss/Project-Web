@@ -12,6 +12,8 @@ interface ShortUrlStore {
     fun findByHash(hash: String): Optional<ShortUrl>
 
     fun deactivate(hash: String): DeactivationOutcome
+
+    fun findByHashForQr(hash: String): Optional<ShortUrl>
 }
 
 @SecondaryPort
@@ -61,7 +63,8 @@ class LinkNotFoundException(
 
 class LinkGoneException(
     hash: String,
-) : RuntimeException("[$hash] has been deactivated")
+    reason: String = "has been deactivated",
+) : RuntimeException("[$hash] $reason")
 
 @PrimaryPort
 fun interface CreateShortUrl {
@@ -76,4 +79,9 @@ fun interface RedirectShortUrl {
 @PrimaryPort
 fun interface DeactivateShortUrl {
     fun deactivate(hash: String)
+}
+
+@PrimaryPort
+fun interface GetQrSource {
+    fun find(hash: String): ShortUrl
 }

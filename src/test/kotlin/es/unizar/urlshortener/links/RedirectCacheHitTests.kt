@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import java.time.Clock
 import java.util.Optional
 
 class RedirectCacheHitTests {
@@ -31,7 +32,7 @@ class RedirectCacheHitTests {
         val cache = InMemoryRedirectCache()
         val published = mutableListOf<Any>()
         val events = ApplicationEventPublisher { published.add(it) }
-        val service = LinkService(store, cache, UrlValidator { true }, ShortCodeSource { hash }, events)
+        val service = LinkService(store, cache, UrlValidator { true }, ShortCodeSource { hash }, events, Clock.systemUTC())
         val http =
             MockMvcBuilders
                 .standaloneSetup(

@@ -8,7 +8,7 @@ import es.unizar.urlshortener.links.domain.ShortUrl
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
+import java.time.Clock
 
 @Service
 class LinkService(
@@ -17,9 +17,11 @@ class LinkService(
     private val validator: UrlValidator,
     private val codes: ShortCodeSource,
     private val events: ApplicationEventPublisher,
+    private val clock: Clock,
 ) : CreateShortUrl,
     RedirectShortUrl,
-    DeactivateShortUrl {
+    DeactivateShortUrl,
+    GetQrSource {
     @Transactional
     override fun create(url: String): CreatedShortUrl {
         val trimmed = url.trim()
@@ -37,12 +39,20 @@ class LinkService(
     override fun redirect(hash: String): Redirection {
         val target =
             redirectCache.findTarget(hash).orElseGet {
-                val shortUrl = store.findByHash(hash).orElseThrow { LinkNotFoundException(hash) }
-                if (!shortUrl.active) throw LinkGoneException(hash)
-                redirectCache.putTarget(hash, shortUrl.target)
+                val shortUrl =
+                    store
+                        .findByHash(hash)
+                        .orElseThrow { LinkNotFoundException(hash) }
+
+                ensureAvailable(shortUrl, hash)
+
+                if (shortUrl.expiresAt == null) {
+                    redirectCache.putTarget(hash, shortUrl.target)
+                }
+
                 shortUrl.target
             }
-        events.publishEvent(ClickLoggedEvent(hash = hash, occurredAt = Instant.now()))
+        events.publishEvent(ClickLoggedEvent(hash = hash, occurredAt = clock.instant()))
         return Redirection(target = target)
     }
 
@@ -53,6 +63,33 @@ class LinkService(
                 events.publishEvent(ShortUrlUpdatedEvent(hash = hash, active = false))
             DeactivationOutcome.ALREADY_DEACTIVATED -> redirectCache.evict(hash)
             DeactivationOutcome.NOT_FOUND -> throw LinkNotFoundException(hash)
+        }
+    }
+
+    @Transactional(readOnly = true)
+    override fun find(hash: String): ShortUrl {
+        val shortUrl =
+            store
+                .findByHashForQr(hash)
+                .orElseThrow { LinkNotFoundException(hash) }
+
+        ensureAvailable(shortUrl, hash)
+
+        return shortUrl
+    }
+
+    private fun ensureAvailable(
+        shortUrl: ShortUrl,
+        hash: String,
+    ) {
+        if (!shortUrl.active) {
+            throw LinkGoneException(hash)
+        }
+
+        val expiresAt = shortUrl.expiresAt
+
+        if (expiresAt != null && !clock.instant().isBefore(expiresAt)) {
+            throw LinkGoneException(hash, "has expired")
         }
     }
 }
