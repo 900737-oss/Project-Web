@@ -4,21 +4,36 @@ package es.unizar.urlshortener.links
 import es.unizar.urlshortener.links.application.RedirectCache
 import es.unizar.urlshortener.links.application.ShortUrlStore
 import es.unizar.urlshortener.links.domain.ShortUrl
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MvcResult
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.Instant
 import java.util.UUID
 
-@SpringBootTest
+@SpringBootTest(
+    properties = [
+        "urlshortener.public-base-url=http://localhost:8080",
+    ],
+)
 @AutoConfigureMockMvc
+@Import(
+    QrExpirationClockConfiguration::class,
+    QrCodeHttpTestConfiguration::class,
+)
 class QrCodeExpirationTests {
     @Autowired
     private lateinit var mockMvc: MockMvc
@@ -29,69 +44,109 @@ class QrCodeExpirationTests {
     @Autowired
     private lateinit var redirectCache: RedirectCache
 
-    @Test
-    fun `expired link returns 410 for QR and redirect`() {
-        val hash =
-            insertLink(
-                expiresAt = Instant.now().minusSeconds(60),
-            )
+    @Autowired
+    private lateinit var clock: MutableClock
 
-        val qr = performQr(hash)
+    @Autowired
+    private lateinit var rendererProbe: RecordingQrRenderer
 
-        assertProblemGone(qr.response.status, qr.response.contentType)
+    private val expiration =
+        Instant.parse("2026-12-04T12:00:00Z")
 
-        mockMvc
-            .perform(get("/$hash"))
-            .andExpect(status().isGone)
-
-        assertTrue(redirectCache.findTarget(hash).isEmpty)
+    @BeforeEach
+    fun resetTestState() {
+        clock.setInstant(expiration.minusNanos(1))
+        rendererProbe.reset()
     }
 
     @Test
-    fun `future expiring link remains available and is not cached`() {
-        val hash =
-            insertLink(
-                expiresAt = Instant.now().plusSeconds(3600),
-            )
+    fun `QR is available immediately before expiration and gone at and after expiration`() {
+        val hash = insertLink()
 
-        val qr = performQr(hash)
+        // Immediately before expiration: QR must be generated.
+        clock.setInstant(expiration.minusNanos(1))
 
-        org.junit.jupiter.api.Assertions.assertEquals(
-            200,
-            qr.response.status,
+        val before = performQr(hash)
+
+        assertEquals(200, before.response.status)
+
+        assertEquals(
+            "http://localhost:8080/$hash",
+            decodeQr(before.response.contentAsByteArray),
         )
-        org.junit.jupiter.api.Assertions.assertTrue(
-            MediaType
-                .parseMediaType(
-                    requireNotNull(qr.response.contentType),
-                ).isCompatibleWith(MediaType.IMAGE_PNG),
+
+        assertEquals(1, rendererProbe.invocationCount)
+
+        // Exactly at expiration: QR must return 410.
+        clock.setInstant(expiration)
+
+        val at = performQr(hash)
+
+        assertProblemGone(at)
+
+        assertEquals(
+            1,
+            rendererProbe.invocationCount,
+            "Renderer must not run for an expired link",
         )
-        assertTrue(qr.response.contentAsByteArray.isNotEmpty())
+
+        // Immediately after expiration: QR must still return 410.
+        clock.setInstant(expiration.plusNanos(1))
+
+        val after = performQr(hash)
+
+        assertProblemGone(after)
+
+        assertEquals(
+            1,
+            rendererProbe.invocationCount,
+            "Expired links must never reach the renderer",
+        )
+    }
+
+    @Test
+    fun `redirect follows the same expiration boundary and bypasses cache`() {
+        val hash = insertLink()
+
+        clock.setInstant(expiration.minusNanos(1))
 
         mockMvc
             .perform(get("/$hash"))
             .andExpect(status().isTemporaryRedirect)
 
-        // Los enlaces con expiración nunca deben entrar en la caché.
-        assertTrue(redirectCache.findTarget(hash).isEmpty)
+        assertTrue(
+            redirectCache.findTarget(hash).isEmpty,
+            "Expiring links must not enter the redirect cache",
+        )
+
+        clock.setInstant(expiration)
+
+        mockMvc
+            .perform(get("/$hash"))
+            .andExpect(status().isGone)
+
+        assertTrue(
+            redirectCache.findTarget(hash).isEmpty,
+        )
     }
 
-    private fun insertLink(expiresAt: Instant): String {
+    private fun insertLink(): String {
         val hash = UUID.randomUUID().toString().replace("-", "")
 
         shortUrlStore.insert(
             ShortUrl(
                 hash = hash,
                 target = "https://example.com/$hash",
-                expiresAt = expiresAt,
+                expiresAt = expiration,
             ),
         )
 
         redirectCache.evict(hash)
+
         return hash
     }
 
-    private fun performQr(hash: String): org.springframework.test.web.servlet.MvcResult {
+    private fun performQr(hash: String): MvcResult {
         val initial =
             mockMvc
                 .perform(
@@ -106,16 +161,27 @@ class QrCodeExpirationTests {
         }
     }
 
-    private fun assertProblemGone(
-        status: Int,
-        contentType: String?,
-    ) {
-        org.junit.jupiter.api.Assertions
-            .assertEquals(410, status)
-        org.junit.jupiter.api.Assertions.assertTrue(
+    private fun assertProblemGone(result: MvcResult) {
+        assertEquals(410, result.response.status)
+
+        val contentType =
+            requireNotNull(result.response.contentType)
+
+        assertTrue(
             MediaType
-                .parseMediaType(requireNotNull(contentType))
+                .parseMediaType(contentType)
                 .isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON),
+            "Expected Problem Detail for expired link",
         )
     }
+}
+
+@TestConfiguration(proxyBeanMethods = false)
+internal class QrExpirationClockConfiguration {
+    @Bean
+    @Primary
+    fun qrExpirationClock(): MutableClock =
+        MutableClock(
+            Instant.parse("2026-12-04T12:00:00Z"),
+        )
 }

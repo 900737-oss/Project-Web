@@ -16,12 +16,8 @@ import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.springframework.context.ApplicationEventPublisher
-import java.time.Clock
 import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
 import java.util.Optional
-import java.util.concurrent.atomic.AtomicReference
 
 class LinkServiceExpirationTests {
     private val hash = "expiring-link"
@@ -64,22 +60,5 @@ class LinkServiceExpirationTests {
 
         assertTrue(cache.findTarget(hash).isEmpty)
         verify(store, times(2)).findByHash(hash)
-    }
-
-    private class MutableClock(
-        private val current: AtomicReference<Instant>,
-        private val zone: ZoneId = ZoneOffset.UTC,
-    ) : Clock() {
-        constructor(initial: Instant) : this(AtomicReference(initial))
-
-        override fun instant(): Instant = current.get()
-
-        override fun getZone(): ZoneId = zone
-
-        override fun withZone(zone: ZoneId): Clock = MutableClock(current, zone)
-
-        fun setInstant(instant: Instant) {
-            current.set(instant)
-        }
     }
 }
