@@ -19,7 +19,6 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder
 import java.net.URI
 import java.nio.charset.StandardCharsets.UTF_8
 import java.security.MessageDigest
@@ -35,6 +34,7 @@ class LinkController(
     private val redirectShortUrl: RedirectShortUrl,
     private val deactivateShortUrl: DeactivateShortUrl,
     @Value("\${urlshortener.admin.token:}") private val adminToken: String,
+    private val publicShortUrlBuilder: PublicShortUrlBuilder,
 ) {
     @PostMapping(
         "/api/link",
@@ -45,12 +45,7 @@ class LinkController(
         @RequestParam url: String,
     ): ResponseEntity<ShortUrlResponse> {
         val created = createShortUrl.create(url)
-        val location =
-            ServletUriComponentsBuilder
-                .fromCurrentContextPath()
-                .path("/{hash}")
-                .buildAndExpand(created.hash)
-                .toUri()
+        val location = publicShortUrlBuilder.build(created.hash)
         return ResponseEntity.created(location).body(
             ShortUrlResponse(url = location.toString(), hash = created.hash),
         )

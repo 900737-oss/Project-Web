@@ -1,12 +1,14 @@
 package es.unizar.urlshortener
 
 import com.jayway.jsonpath.JsonPath.read
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MvcResult
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
@@ -31,6 +33,8 @@ class LinkFlowTests {
                 ).andExpect(status().isCreated)
                 .andExpect(jsonPath("$.hash").isString)
                 .andReturn()
+
+        assertPublicUrlMatchesLocation(create)
 
         val hash = read<String>(create.response.contentAsString, "$.hash")
 
@@ -66,5 +70,14 @@ class LinkFlowTests {
     fun `unknown hash is not found`() {
         mockMvc.perform(get("/missing-hash")).andExpect(status().isNotFound)
         mockMvc.perform(get("/api/stats/missing-hash")).andExpect(status().isNotFound)
+    }
+
+    private fun assertPublicUrlMatchesLocation(create: MvcResult) {
+        val location = create.response.getHeader("Location")
+
+        assertEquals(
+            location,
+            read<String>(create.response.contentAsString, "$.url"),
+        )
     }
 }
