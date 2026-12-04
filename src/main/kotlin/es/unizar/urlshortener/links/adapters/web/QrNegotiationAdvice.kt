@@ -1,0 +1,36 @@
+package es.unizar.urlshortener.links.adapters.web
+
+import jakarta.servlet.http.HttpServletRequest
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.http.ProblemDetail
+import org.springframework.http.ResponseEntity
+import org.springframework.web.HttpMediaTypeNotAcceptableException
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.RestControllerAdvice
+import java.net.URI
+
+@RestControllerAdvice
+class QrNegotiationAdvice {
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException::class)
+    fun notAcceptable(request: HttpServletRequest): ResponseEntity<ProblemDetail> {
+        val status = HttpStatus.NOT_ACCEPTABLE
+        val body =
+            ProblemDetail.forStatusAndDetail(
+                status,
+                "The requested media type is not supported",
+            )
+
+        body.type =
+            URI.create(
+                "https://api.urlshortener.unizar.es/problems/qr-not-acceptable",
+            )
+        body.title = "Not Acceptable"
+        body.instance = URI.create(request.requestURI)
+
+        return ResponseEntity
+            .status(status)
+            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+            .body(body)
+    }
+}

@@ -1,6 +1,12 @@
 spring:
   application:
     name: urlshortener
+  task:
+    execution:
+      pool:
+        core-size: 4
+        max-size: 4
+        queue-capacity: 128
   datasource:
     url: jdbc:hsqldb:mem:urlshortener
     username: sa

@@ -7,7 +7,7 @@ import java.util.concurrent.ThreadPoolExecutor
 
 @Configuration(proxyBeanMethods = false)
 class QrExecutorConfiguration {
-    @Bean("qrExecutor")
+    @Bean(name = ["qrExecutor"], defaultCandidate = false)
     fun qrExecutor(): ThreadPoolTaskExecutor =
         ThreadPoolTaskExecutor().apply {
             corePoolSize = 2
