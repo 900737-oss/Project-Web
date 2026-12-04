@@ -35,7 +35,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-@SpringBootTest(properties = ["urlshortener.admin.token=test-admin-token"])
+@SpringBootTest(
+    properties = [
+        "urlshortener.admin.token=test-admin-token",
+        "urlshortener.public-base-url=http://localhost:8080",
+    ],
+)
 @AutoConfigureMockMvc
 @Import(QrCodeHttpTestConfiguration::class)
 class QrCodeHttpTests {
@@ -59,6 +64,12 @@ class QrCodeHttpTests {
     @Test
     fun `PNG decodes to the Location returned by creation`() {
         val link = createLink()
+
+        assertEquals(
+            "http://localhost:8080/${link.hash}",
+            link.location,
+        )
+
         val result = performQr(link.hash)
 
         assertQrSuccess(result, link.location)

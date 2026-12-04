@@ -41,7 +41,7 @@ class RedirectCacheHitTests {
                         service,
                         service,
                         "test-admin-token",
-                        PublicShortUrlBuilder(),
+                        PublicShortUrlBuilder("http://localhost:8080"),
                     ),
                 ).build()
         `when`(store.findByHash(hash)).thenReturn(Optional.of(ShortUrl(hash = hash, target = target)))

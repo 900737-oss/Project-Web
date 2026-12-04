@@ -181,14 +181,6 @@ class QrCodeController(
             .body(body)
     }
 
-    private fun rootCause(exception: Throwable): Throwable {
-        var current = exception
-        while (current.cause != null && current.cause !== current) {
-            current = current.cause!!
-        }
-        return current
-    }
-
     private fun assertPngAcceptable(acceptHeader: String?) {
         if (acceptHeader.isNullOrBlank()) return
 
