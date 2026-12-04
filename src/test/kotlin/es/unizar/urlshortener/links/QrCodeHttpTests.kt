@@ -151,6 +151,7 @@ class QrCodeHttpTests {
             .perform(get("/${link.hash}"))
             .andExpect(status().isTemporaryRedirect)
 
+        awaitClicks(link.hash, expectedClicks = 1)
         assertTrue(redirectCache.findTarget(link.hash).isPresent)
 
         mockMvc
@@ -162,9 +163,9 @@ class QrCodeHttpTests {
         assertTrue(redirectCache.findTarget(link.hash).isEmpty)
 
         val result = performQr(link.hash)
-
         assertProblem(result, expectedStatus = 410, expectedTitle = "Link Gone")
         assertEquals(0, rendererProbe.invocationCount)
+        awaitClicks(link.hash, expectedClicks = 1)
     }
 
     @Test
