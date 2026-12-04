@@ -29,6 +29,8 @@ spring:
         auto-startup: false
 
 urlshortener:
+  qr:
+    timeout-ms: 3000
   admin:
     token: ${URLSHORTENER_ADMIN_TOKEN:}
   links:

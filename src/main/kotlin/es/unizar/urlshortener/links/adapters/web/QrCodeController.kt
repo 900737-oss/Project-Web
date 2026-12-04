@@ -6,6 +6,7 @@ import es.unizar.urlshortener.links.application.LinkNotFoundException
 import es.unizar.urlshortener.links.application.QrEncodingException
 import es.unizar.urlshortener.links.application.QrGenerationRejectedException
 import jakarta.servlet.http.HttpServletRequest
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.CacheControl
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController
 import java.net.URI
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -27,6 +29,8 @@ import java.util.concurrent.TimeoutException
 class QrCodeController(
     private val generateQrCode: GenerateQrCode,
     private val publicShortUrlBuilder: PublicShortUrlBuilder,
+    @Value("\${urlshortener.qr.timeout-ms:3000}")
+    private val timeoutMillis: Long,
 ) {
     @GetMapping(
         path = ["/api/link/{hash}/qr"],
@@ -42,7 +46,7 @@ class QrCodeController(
 
         return generateQrCode
             .generate(hash, publicUrl)
-            .orTimeout(3, TimeUnit.SECONDS)
+            .orTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
             .thenApply { png ->
                 ResponseEntity
                     .ok()
@@ -86,38 +90,75 @@ class QrCodeController(
             request,
         )
 
-    @ExceptionHandler(CompletionException::class, TimeoutException::class)
+    @ExceptionHandler(
+        CompletionException::class,
+        ExecutionException::class,
+        TimeoutException::class,
+        QrEncodingException::class,
+    )
     fun asynchronousFailure(
-        ex: Exception,
+        exception: Exception,
         request: HttpServletRequest,
     ): ResponseEntity<ProblemDetail> {
-        val cause = rootCause(ex)
+        val cause = unwrapAsyncException(exception)
 
         return when (cause) {
             is TimeoutException ->
-                problem(
-                    HttpStatus.GATEWAY_TIMEOUT,
-                    "QR Generation Timeout",
-                    "QR generation did not complete within the allowed time",
-                    request,
+                qrProblemResponse(
+                    status = HttpStatus.GATEWAY_TIMEOUT,
+                    title = "QR Generation Timeout",
+                    detail = "QR generation did not finish within the allowed time.",
+                    request = request,
                 )
 
             is QrEncodingException ->
-                problem(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "QR Generation Failed",
-                    "The QR image could not be generated",
-                    request,
+                qrProblemResponse(
+                    status = HttpStatus.INTERNAL_SERVER_ERROR,
+                    title = "QR Generation Failed",
+                    detail = "The QR code could not be generated.",
+                    request = request,
                 )
 
             else ->
-                problem(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "QR Generation Failed",
-                    "An unexpected error occurred during QR generation",
-                    request,
+                qrProblemResponse(
+                    status = HttpStatus.INTERNAL_SERVER_ERROR,
+                    title = "QR Generation Failed",
+                    detail = "An unexpected error occurred while generating the QR code.",
+                    request = request,
                 )
         }
+    }
+
+    private fun qrProblemResponse(
+        status: HttpStatus,
+        title: String,
+        detail: String,
+        request: HttpServletRequest,
+    ): ResponseEntity<ProblemDetail> {
+        val problem =
+            ProblemDetail.forStatusAndDetail(status, detail).apply {
+                type = URI.create("about:blank")
+                this.title = title
+                instance = URI.create(request.requestURI)
+            }
+
+        return ResponseEntity
+            .status(status)
+            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+            .body(problem)
+    }
+
+    private fun unwrapAsyncException(exception: Throwable): Throwable {
+        var current = exception
+
+        while (
+            (current is CompletionException || current is ExecutionException) &&
+            current.cause != null
+        ) {
+            current = requireNotNull(current.cause)
+        }
+
+        return current
     }
 
     private fun problem(

@@ -8,6 +8,7 @@ import es.unizar.urlshortener.links.application.QrEncodingException
 import es.unizar.urlshortener.links.application.QrGenerationRejectedException
 import es.unizar.urlshortener.links.application.QrRenderer
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.core.task.TaskRejectedException
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.stereotype.Component
 import java.io.ByteArrayOutputStream
@@ -27,6 +28,8 @@ class ZxingQrRenderer(
                 Supplier { encode(content) },
                 executor,
             )
+        } catch (ex: TaskRejectedException) {
+            throw QrGenerationRejectedException(ex)
         } catch (ex: RejectedExecutionException) {
             throw QrGenerationRejectedException(ex)
         }
