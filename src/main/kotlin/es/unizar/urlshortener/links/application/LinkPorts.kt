@@ -83,6 +83,14 @@ fun interface DeactivateShortUrl {
 }
 
 @PrimaryPort
+fun interface GenerateQrCode {
+    fun generate(
+        hash: String,
+        publicUrl: String,
+    ): CompletableFuture<ByteArray>
+}
+
+@PrimaryPort
 fun interface GetQrSource {
     fun find(hash: String): ShortUrl
 }
