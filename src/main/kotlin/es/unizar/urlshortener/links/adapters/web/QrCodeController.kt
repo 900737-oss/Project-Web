@@ -104,48 +104,29 @@ class QrCodeController(
 
         return when (cause) {
             is TimeoutException ->
-                qrProblemResponse(
-                    status = HttpStatus.GATEWAY_TIMEOUT,
-                    title = "QR Generation Timeout",
-                    detail = "QR generation did not finish within the allowed time.",
-                    request = request,
+                problem(
+                    HttpStatus.GATEWAY_TIMEOUT,
+                    "QR Generation Timeout",
+                    "QR generation did not finish within the allowed time.",
+                    request,
                 )
 
             is QrEncodingException ->
-                qrProblemResponse(
-                    status = HttpStatus.INTERNAL_SERVER_ERROR,
-                    title = "QR Generation Failed",
-                    detail = "The QR code could not be generated.",
-                    request = request,
+                problem(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "QR Generation Failed",
+                    "The QR code could not be generated.",
+                    request,
                 )
 
             else ->
-                qrProblemResponse(
-                    status = HttpStatus.INTERNAL_SERVER_ERROR,
-                    title = "QR Generation Failed",
-                    detail = "An unexpected error occurred while generating the QR code.",
-                    request = request,
+                problem(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "QR Generation Failed",
+                    "An unexpected error occurred while generating the QR code.",
+                    request,
                 )
         }
-    }
-
-    private fun qrProblemResponse(
-        status: HttpStatus,
-        title: String,
-        detail: String,
-        request: HttpServletRequest,
-    ): ResponseEntity<ProblemDetail> {
-        val problem =
-            ProblemDetail.forStatusAndDetail(status, detail).apply {
-                type = URI.create("about:blank")
-                this.title = title
-                instance = URI.create(request.requestURI)
-            }
-
-        return ResponseEntity
-            .status(status)
-            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-            .body(problem)
     }
 
     private fun unwrapAsyncException(exception: Throwable): Throwable {

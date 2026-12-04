@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.net.URI
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -117,6 +118,7 @@ class QrCodeHttpTests {
             listOf(
                 "image/jpeg",
                 "image/png;q=0",
+                "image/png;q=0, */*;q=1",
             )
 
         unsupportedHeaders.forEach { acceptHeader ->
@@ -138,6 +140,20 @@ class QrCodeHttpTests {
             performQr(
                 link.hash,
                 "image/jpeg;q=1.0, image/png;q=0.5",
+            )
+
+        assertQrSuccess(result, link.location)
+        assertEquals(1, rendererProbe.invocationCount)
+    }
+
+    @Test
+    fun `more specific PNG media range is accepted`() {
+        val link = createLink()
+
+        val result =
+            performQr(
+                link.hash,
+                "image/*;q=0, image/png;q=1",
             )
 
         assertQrSuccess(result, link.location)
@@ -205,6 +221,35 @@ class QrCodeHttpTests {
             .andExpect(status().isTemporaryRedirect)
 
         awaitClicks(link.hash, expectedClicks = 1)
+    }
+
+    @Test
+    fun `media negotiation errors outside QR use a generic Problem Detail`() {
+        val result =
+            mockMvc
+                .perform(
+                    post("/api/link")
+                        .accept(MediaType.IMAGE_PNG)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("url", "https://example.com/${UUID.randomUUID()}"),
+                ).andReturn()
+
+        assertProblem(
+            result,
+            expectedStatus = 406,
+            expectedTitle = "Not Acceptable",
+        )
+
+        assertEquals(
+            "https://api.urlshortener.unizar.es/problems/not-acceptable",
+            read<String>(result.response.contentAsString, "$.type"),
+        )
+        assertEquals(
+            "/api/link",
+            URI.create(read<String>(result.response.contentAsString, "$.instance")).path,
+        )
+
+        assertEquals(0, rendererProbe.invocationCount)
     }
 
     private fun createLink(): CreatedLink {
@@ -309,7 +354,10 @@ class QrCodeHttpTests {
         assertEquals(expectedTitle, read<String>(body, "$.title"))
         assertTrue(read<String>(body, "$.detail").isNotBlank())
         assertTrue(read<String>(body, "$.type").isNotBlank())
-        assertTrue(read<String>(body, "$.instance").startsWith("/api/link/"))
+        assertTrue(
+            read<String>(body, "$.instance").isNotBlank(),
+            "Problem Detail instance must not be blank",
+        )
         assertEquals(null, result.response.getHeader(HttpHeaders.LOCATION))
     }
 

@@ -11,26 +11,28 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import java.net.URI
 
 @RestControllerAdvice
-class QrNegotiationAdvice {
+class HttpNegotiationAdvice {
     @ExceptionHandler(HttpMediaTypeNotAcceptableException::class)
     fun notAcceptable(request: HttpServletRequest): ResponseEntity<ProblemDetail> {
         val status = HttpStatus.NOT_ACCEPTABLE
-        val body =
-            ProblemDetail.forStatusAndDetail(
-                status,
-                "The requested media type is not supported",
-            )
 
-        body.type =
-            URI.create(
-                "https://api.urlshortener.unizar.es/problems/qr-not-acceptable",
-            )
-        body.title = "Not Acceptable"
-        body.instance = URI.create(request.requestURI)
+        val problem =
+            ProblemDetail
+                .forStatusAndDetail(
+                    status,
+                    "The requested response media type is not supported.",
+                ).apply {
+                    type =
+                        URI.create(
+                            "https://api.urlshortener.unizar.es/problems/not-acceptable",
+                        )
+                    title = "Not Acceptable"
+                    instance = URI.create(request.requestURI)
+                }
 
         return ResponseEntity
             .status(status)
             .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-            .body(body)
+            .body(problem)
     }
 }
