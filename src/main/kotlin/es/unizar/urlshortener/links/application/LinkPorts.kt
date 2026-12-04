@@ -4,6 +4,7 @@ import es.unizar.urlshortener.links.domain.ShortUrl
 import org.jmolecules.architecture.hexagonal.PrimaryPort
 import org.jmolecules.architecture.hexagonal.SecondaryPort
 import java.util.Optional
+import java.util.concurrent.CompletableFuture
 
 @SecondaryPort
 interface ShortUrlStore {
@@ -85,3 +86,16 @@ fun interface DeactivateShortUrl {
 fun interface GetQrSource {
     fun find(hash: String): ShortUrl
 }
+
+@SecondaryPort
+fun interface QrRenderer {
+    fun render(content: String): CompletableFuture<ByteArray>
+}
+
+class QrEncodingException(
+    cause: Throwable,
+) : RuntimeException("QR code encoding failed", cause)
+
+class QrGenerationRejectedException(
+    cause: Throwable,
+) : RuntimeException("QR code generation was rejected", cause)

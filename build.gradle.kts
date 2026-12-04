@@ -47,6 +47,8 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.resilience4j.circuitbreaker)
     implementation(libs.kotlin.logging)
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.javase)
     runtimeOnly(libs.kotlin.reflect)
     runtimeOnly(libs.hsqldb)
     runtimeOnly(libs.postgresql)
