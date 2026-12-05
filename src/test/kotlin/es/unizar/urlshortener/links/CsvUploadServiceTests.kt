@@ -5,22 +5,47 @@ import es.unizar.urlshortener.links.application.CreateShortUrl
 import es.unizar.urlshortener.links.application.CreatedShortUrl
 import es.unizar.urlshortener.links.application.CsvFormatException
 import es.unizar.urlshortener.links.application.CsvRowStatus
+import es.unizar.urlshortener.links.application.CsvUploadCompletionEventPublisher
 import es.unizar.urlshortener.links.application.CsvUploadService
 import es.unizar.urlshortener.links.application.InvalidUrlException
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.springframework.context.ApplicationEventPublisher
 import java.nio.charset.StandardCharsets.UTF_8
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 
 class CsvUploadServiceTests {
     private val createShortUrl = RecordingCreateShortUrl()
+
+    private val publishedEvents = mutableListOf<CsvUploadCompletedEvent>()
+
+    private val eventPublisher =
+        CsvUploadCompletionEventPublisher(
+            ApplicationEventPublisher { event ->
+                if (event is CsvUploadCompletedEvent) {
+                    publishedEvents.add(event)
+                }
+            },
+        )
+
+    private val clock =
+        Clock.fixed(
+            Instant.parse("2026-12-05T12:00:00Z"),
+            ZoneOffset.UTC,
+        )
 
     private val service =
         CsvUploadService(
             parser = CommonsCsvParser(),
             createShortUrl = createShortUrl,
+            completionEventPublisher = eventPublisher,
+            clock = clock,
         )
 
     @Test
@@ -44,11 +69,14 @@ class CsvUploadServiceTests {
         assertEquals(listOf("first", "blank", "invalid", "last"), result.rows.map { it.values[0] })
         assertEquals(listOf("hash-1", null, null, "hash-2"), result.rows.map { it.hash })
         assertEquals(listOf(firstUrl, invalidUrl, lastUrl), createShortUrl.requestedUrls)
-        assertEquals(4, result.total)
-        assertEquals(2, result.created)
-        assertEquals(2, result.rejected)
+        assertEquals(listOf(4, 2, 2), listOf(result.total, result.created, result.rejected))
         assertEquals(listOf("name", "url", "description"), result.headers)
         assertNotNull(result.uploadId)
+
+        val event = publishedEvents.single()
+        assertEquals(result.uploadId, event.uploadId)
+        assertEquals(listOf(4, 2, 2), listOf(event.total, event.created, event.rejected))
+        assertEquals(clock.instant(), event.occurredAt)
     }
 
     @Test
@@ -148,6 +176,14 @@ class CsvUploadServiceTests {
 
         assertTrue(createShortUrl.requestedUrls.isEmpty())
         assertNotNull(result.uploadId)
+        assertEquals(1, publishedEvents.size)
+
+        val event = publishedEvents.single()
+
+        assertEquals(result.uploadId, event.uploadId)
+        assertEquals(0, event.total)
+        assertEquals(0, event.created)
+        assertEquals(0, event.rejected)
     }
 
     @Test
@@ -167,6 +203,7 @@ class CsvUploadServiceTests {
             createShortUrl.requestedUrls.isEmpty(),
             "No link should be created before the entire CSV is validated.",
         )
+        assertTrue(publishedEvents.isEmpty())
     }
 
     @Test
@@ -201,32 +238,33 @@ class CsvUploadServiceTests {
         val firstUrl = "https://example.com/first"
         val failingUrl = "https://example.com/failing"
         val lastUrl = "https://example.com/last"
-
-        val creator =
-            RecordingCreateShortUrl(
-                failureUrl = failingUrl,
-            )
-
-        val failingService =
-            CsvUploadService(
-                parser = CommonsCsvParser(),
-                createShortUrl = creator,
-            )
-
-        val csv =
-            "url\r\n" +
-                "$firstUrl\r\n" +
-                "$failingUrl\r\n" +
-                "$lastUrl\r\n"
+        val creator = RecordingCreateShortUrl(failureUrl = failingUrl)
+        val failingService = CsvUploadService(CommonsCsvParser(), creator, eventPublisher, clock)
+        val csv = "url\r\n$firstUrl\r\n$failingUrl\r\n$lastUrl\r\n"
 
         assertThrows(IllegalStateException::class.java) {
             failingService.upload(csv.toByteArray(UTF_8))
         }
 
+        assertEquals(listOf(firstUrl, failingUrl), creator.requestedUrls)
+        assertTrue(publishedEvents.isEmpty())
+    }
+
+    @Test
+    fun `each valid upload receives a different upload ID and event`() {
+        val csv = "url,name\r\n"
+
+        val first = service.upload(csv.toByteArray(UTF_8))
+        val second = service.upload(csv.toByteArray(UTF_8))
+
+        assertNotEquals(first.uploadId, second.uploadId)
+
         assertEquals(
-            listOf(firstUrl, failingUrl),
-            creator.requestedUrls,
+            listOf(first.uploadId, second.uploadId),
+            publishedEvents.map { it.uploadId },
         )
+
+        assertEquals(2, publishedEvents.size)
     }
 
     private class RecordingCreateShortUrl(

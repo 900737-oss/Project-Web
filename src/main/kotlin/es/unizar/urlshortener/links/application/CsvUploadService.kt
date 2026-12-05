@@ -1,6 +1,8 @@
 package es.unizar.urlshortener.links.application
 
+import es.unizar.urlshortener.links.CsvUploadCompletedEvent
 import org.springframework.stereotype.Service
+import java.time.Clock
 import java.util.UUID
 
 /**
@@ -13,30 +15,37 @@ import java.util.UUID
 class CsvUploadService(
     private val parser: CsvParser,
     private val createShortUrl: CreateShortUrl,
+    private val completionEventPublisher: CsvUploadCompletionEventPublisher,
+    private val clock: Clock,
 ) : UploadCsv {
     override fun upload(content: ByteArray): CsvUploadResult {
-        // Parse and validate the entire document before creating links.
         val parsed = parser.parse(content)
-
-        val uploadId = UUID.randomUUID()
-
-        val rows =
-            parsed.rows.map { values ->
-                processRow(
-                    values = values,
-                    urlColumnIndex = parsed.urlColumnIndex,
-                )
-            }
-
+        val rows = parsed.rows.map { processRow(it, parsed.urlColumnIndex) }
         val created = rows.count { it.status == CsvRowStatus.CREATED }
 
-        return CsvUploadResult(
-            uploadId = uploadId,
-            headers = parsed.headers,
-            rows = rows,
-            total = rows.size,
-            created = created,
-            rejected = rows.size - created,
+        val result =
+            CsvUploadResult(
+                uploadId = UUID.randomUUID(),
+                headers = parsed.headers,
+                rows = rows,
+                total = rows.size,
+                created = created,
+                rejected = rows.size - created,
+            )
+
+        publishCompletion(result)
+        return result
+    }
+
+    private fun publishCompletion(result: CsvUploadResult) {
+        completionEventPublisher.publish(
+            CsvUploadCompletedEvent(
+                uploadId = result.uploadId,
+                total = result.total,
+                created = result.created,
+                rejected = result.rejected,
+                occurredAt = clock.instant(),
+            ),
         )
     }
 
