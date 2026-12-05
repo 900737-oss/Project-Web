@@ -49,6 +49,7 @@ dependencies {
     implementation(libs.kotlin.logging)
     implementation(libs.zxing.core)
     implementation(libs.zxing.javase)
+    implementation(libs.commons.csv)
     runtimeOnly(libs.kotlin.reflect)
     runtimeOnly(libs.hsqldb)
     runtimeOnly(libs.postgresql)
