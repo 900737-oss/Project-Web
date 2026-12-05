@@ -29,6 +29,7 @@ Empty “we followed the seed” is not enough when you grow features or change 
 ## Recorded grown decisions
 
 - [0004](0004-link-preview-broker.md) — preview module and broker-backed fetch (feature 0004).
+- [0005](0005-csv-upload.md) — CSV upload, RFC 4180 parsing and asynchronous import summaries (feature 0005).
 - [0006](0006-redis-redirect-cache.md) — shared Redis redirect cache (feature 0006).
 - [0007](0007-qr-code.md) — QR code generation (feature 0007).
 - [0008](0008-click-logged-broker.md) — externalize `ClickLoggedEvent` through RabbitMQ (feature 0008).
