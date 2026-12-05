@@ -157,9 +157,10 @@ tasks.register<JavaExec>("verifyQrPng") {
             System.getenv("QR_EXPECTED_CONTENT")
                 ?: error("QR_EXPECTED_CONTENT environment variable is required")
 
+        val pathSeparator = System.getProperty("path.separator")
         val pngFiles =
             System.getenv("QR_PNG_FILES")
-                ?.split(java.io.File.pathSeparator)
+                ?.split(pathSeparator)
                 ?.filter { it.isNotBlank() }
                 ?: error("QR_PNG_FILES environment variable is required")
 

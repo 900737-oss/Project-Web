@@ -24,18 +24,18 @@ services:
       retries: 10
 
   app1: &app
-  build: .
-  environment:
-    SPRING_PROFILES_ACTIVE: docker,broker
-    DB_HOST: db
-    DB_PORT: 5432
-    DB_NAME: urlshortener
-    DB_USER: urlshortener
-    DB_PASSWORD: urlshortener
-    SPRING_DATA_REDIS_HOST: redis
-    SPRING_DATA_REDIS_PORT: 6379
-    URLSHORTENER_ADMIN_TOKEN: ${URLSHORTENER_ADMIN_TOKEN:-test-admin-token}
-    URLSHORTENER_PUBLIC_BASE_URL: ${URLSHORTENER_PUBLIC_BASE_URL:-http://localhost:8080}
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,broker
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: urlshortener
+      DB_USER: urlshortener
+      DB_PASSWORD: urlshortener
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      URLSHORTENER_ADMIN_TOKEN: ${URLSHORTENER_ADMIN_TOKEN:-test-admin-token}
+      URLSHORTENER_PUBLIC_BASE_URL: ${URLSHORTENER_PUBLIC_BASE_URL:-http://localhost:8080}
     depends_on:
       db:
         condition: service_healthy
