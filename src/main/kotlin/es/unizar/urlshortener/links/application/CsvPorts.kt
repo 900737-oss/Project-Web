@@ -1,6 +1,8 @@
 package es.unizar.urlshortener.links.application
 
+import org.jmolecules.architecture.hexagonal.PrimaryPort
 import org.jmolecules.architecture.hexagonal.SecondaryPort
+import java.util.UUID
 
 /**
  * CSV document after validating its complete structure.
@@ -42,3 +44,43 @@ class CsvFormatException(
     message: String,
     cause: Throwable? = null,
 ) : RuntimeException(message, cause)
+
+/**
+ * Result of processing an individual CSV row.
+ */
+enum class CsvRowStatus {
+    CREATED,
+    BLANK_URL,
+    INVALID_URL,
+}
+
+/**
+ * Original input values plus the outcome of URL shortening.
+ *
+ * hash is null when the row was not created.
+ */
+data class CsvUploadRowResult(
+    val values: List<String>,
+    val hash: String?,
+    val status: CsvRowStatus,
+)
+
+/**
+ * Complete application result for one CSV upload.
+ */
+data class CsvUploadResult(
+    val uploadId: UUID,
+    val headers: List<String>,
+    val rows: List<CsvUploadRowResult>,
+    val total: Int,
+    val created: Int,
+    val rejected: Int,
+)
+
+/**
+ * Primary application port for CSV upload processing.
+ */
+@PrimaryPort
+fun interface UploadCsv {
+    fun upload(content: ByteArray): CsvUploadResult
+}
