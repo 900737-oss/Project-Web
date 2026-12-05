@@ -243,7 +243,6 @@ Push-Location -LiteralPath $workspace
 try {
     $null = New-Item -ItemType Directory -Force -Path $artifactDir
 
-    # 1. Verify that every product component is running.
     $running = (
         Invoke-Compose -Command @('ps', '--status', 'running', '--services')
     ) -split "`n"
@@ -254,7 +253,6 @@ try {
         ) "Start the Compose stack first: $service is not running"
     }
 
-    # 2. Verify readiness directly on both replicas and through nginx.
     foreach ($destination in @('app1', 'app2', 'lb')) {
         $ready = Invoke-Request `
             -Destination $destination `
@@ -267,7 +265,6 @@ try {
 
     Write-Host 'PASS app1, app2 and load balancer are ready'
 
-    # 3. Create a new URL through the load balancer.
     $target = "http://127.0.0.1:9/qr-acceptance/$runId"
 
     $created = Invoke-Request `
@@ -303,14 +300,12 @@ try {
     Write-Host "Public URL=$shortUrl"
     Write-Host "Target=$target"
 
-    # 4. Check that creation did not register a click.
     $initialClicks = Get-ClickCount -Hash $hash
 
     Assert-Condition (
         $initialClicks -eq 0
     ) "New link unexpectedly has $initialClicks click rows"
 
-    # 5. Request the QR directly from app1, app2 and through nginx.
     foreach ($destination in @('app1', 'app2', 'lb')) {
         $artifact = Save-QrFromReplica `
             -Destination $destination `
@@ -319,7 +314,6 @@ try {
         $remoteFiles.Add($artifact)
     }
 
-    # 6. Decode all PNGs using the project's ZXing implementation.
     $pngFiles = @($remoteFiles | ForEach-Object { $_.LocalPath })
 
     $env:QR_EXPECTED_CONTENT = $shortUrl
@@ -339,7 +333,6 @@ try {
 
     Write-Host 'PASS app1, app2 and nginx PNGs decode to the same public URL'
 
-    # 7. QR requests must not create clicks.
     $clicksAfterQr = Get-ClickCount -Hash $hash
 
     Assert-Condition (
@@ -348,7 +341,6 @@ try {
 
     Write-Host 'PASS QR generation created zero click rows'
 
-    # 8. Resolve the URL encoded in the images through the public host endpoint.
     Assert-PublicRedirect `
         -ShortUrl $shortUrl `
         -ExpectedTarget $target
@@ -361,7 +353,6 @@ finally {
     Remove-Item Env:\QR_EXPECTED_CONTENT -ErrorAction SilentlyContinue
     Remove-Item Env:\QR_PNG_FILES -ErrorAction SilentlyContinue
 
-    # Remove temporary files from the app containers.
     foreach ($artifact in $remoteFiles) {
         try {
             $null = Invoke-Compose -Command @(
