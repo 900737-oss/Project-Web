@@ -56,7 +56,15 @@ docker compose up --build -d --wait    # → http://localhost:8080
   --tests es.unizar.urlshortener.clicks.ClickBrokerDowntimeTests   # 0008 broker path (needs Docker)
 
 # Feature 0008 product check (Compose already up)
-powershell -File .\scripts\test-async-click-ingestion.ps1  
+powershell -File .\scripts\test-async-click-ingestion.ps1
+
+
+# Feature 0007 QR tests
+.\gradlew.bat test --tests "es.unizar.urlshortener.links.QrCode*Tests"
+
+# Feature 0007 Compose acceptance (Compose must already be running)
+pwsh -File .\scripts\test-qr-replicas.ps1
+
 
 # Load
 docker compose --profile load run --rm k6

@@ -11,7 +11,6 @@ import java.nio.file.Path
  *   expected-content png-file-1 png-file-2 ...
  */
 object QrPngVerifier {
-
     @JvmStatic
     fun main(args: Array<String>) {
         require(args.size >= 2) {

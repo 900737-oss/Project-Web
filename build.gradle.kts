@@ -142,7 +142,6 @@ tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
     archiveFileName.set("urlshortener.jar")
 }
 
-
 tasks.register<JavaExec>("verifyQrPng") {
     group = "verification"
     description = "Decodes downloaded QR PNG files using the project's ZXing test helper."
@@ -159,7 +158,8 @@ tasks.register<JavaExec>("verifyQrPng") {
 
         val pathSeparator = System.getProperty("path.separator")
         val pngFiles =
-            System.getenv("QR_PNG_FILES")
+            System
+                .getenv("QR_PNG_FILES")
                 ?.split(pathSeparator)
                 ?.filter { it.isNotBlank() }
                 ?: error("QR_PNG_FILES environment variable is required")
@@ -171,4 +171,3 @@ tasks.register<JavaExec>("verifyQrPng") {
         args(expected, *pngFiles.toTypedArray())
     }
 }
-
