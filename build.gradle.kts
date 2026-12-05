@@ -47,6 +47,8 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.resilience4j.circuitbreaker)
     implementation(libs.kotlin.logging)
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.javase)
     runtimeOnly(libs.kotlin.reflect)
     runtimeOnly(libs.hsqldb)
     runtimeOnly(libs.postgresql)
@@ -138,4 +140,34 @@ ktlint {
 
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
     archiveFileName.set("urlshortener.jar")
+}
+
+tasks.register<JavaExec>("verifyQrPng") {
+    group = "verification"
+    description = "Decodes downloaded QR PNG files using the project's ZXing test helper."
+
+    dependsOn(tasks.named("testClasses"))
+
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("es.unizar.urlshortener.links.QrPngVerifier")
+
+    doFirst {
+        val expected =
+            System.getenv("QR_EXPECTED_CONTENT")
+                ?: error("QR_EXPECTED_CONTENT environment variable is required")
+
+        val pathSeparator = System.getProperty("path.separator")
+        val pngFiles =
+            System
+                .getenv("QR_PNG_FILES")
+                ?.split(pathSeparator)
+                ?.filter { it.isNotBlank() }
+                ?: error("QR_PNG_FILES environment variable is required")
+
+        require(pngFiles.isNotEmpty()) {
+            "At least one PNG file is required"
+        }
+
+        args(expected, *pngFiles.toTypedArray())
+    }
 }

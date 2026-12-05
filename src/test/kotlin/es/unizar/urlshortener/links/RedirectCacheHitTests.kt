@@ -3,6 +3,7 @@ package es.unizar.urlshortener.links
 import es.unizar.urlshortener.clicks.ClickLoggedEvent
 import es.unizar.urlshortener.links.adapters.cache.InMemoryRedirectCache
 import es.unizar.urlshortener.links.adapters.web.LinkController
+import es.unizar.urlshortener.links.adapters.web.PublicShortUrlBuilder
 import es.unizar.urlshortener.links.application.LinkService
 import es.unizar.urlshortener.links.application.ShortCodeSource
 import es.unizar.urlshortener.links.application.ShortUrlStore
@@ -19,6 +20,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import java.time.Clock
 import java.util.Optional
 
 class RedirectCacheHitTests {
@@ -30,8 +32,18 @@ class RedirectCacheHitTests {
         val cache = InMemoryRedirectCache()
         val published = mutableListOf<Any>()
         val events = ApplicationEventPublisher { published.add(it) }
-        val service = LinkService(store, cache, UrlValidator { true }, ShortCodeSource { hash }, events)
-        val http = MockMvcBuilders.standaloneSetup(LinkController(service, service, service, "test-admin-token")).build()
+        val service = LinkService(store, cache, UrlValidator { true }, ShortCodeSource { hash }, events, Clock.systemUTC())
+        val http =
+            MockMvcBuilders
+                .standaloneSetup(
+                    LinkController(
+                        service,
+                        service,
+                        service,
+                        "test-admin-token",
+                        PublicShortUrlBuilder("http://localhost:8080"),
+                    ),
+                ).build()
         `when`(store.findByHash(hash)).thenReturn(Optional.of(ShortUrl(hash = hash, target = target)))
 
         repeat(2) {

@@ -1,6 +1,12 @@
 spring:
   application:
     name: urlshortener
+  task:
+    execution:
+      pool:
+        core-size: 4
+        max-size: 4
+        queue-capacity: 128
   datasource:
     url: jdbc:hsqldb:mem:urlshortener
     username: sa
@@ -23,6 +29,9 @@ spring:
         auto-startup: false
 
 urlshortener:
+  public-base-url: ${URLSHORTENER_PUBLIC_BASE_URL:http://localhost:8080}
+  qr:
+    timeout-ms: 3000
   admin:
     token: ${URLSHORTENER_ADMIN_TOKEN:}
   links:

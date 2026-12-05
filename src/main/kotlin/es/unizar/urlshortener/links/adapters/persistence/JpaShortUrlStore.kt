@@ -26,4 +26,6 @@ class JpaShortUrlStore(
             }
         }
     }
+
+    override fun findByHashForQr(hash: String): Optional<ShortUrl> = repository.findById(hash).map { it.toDomain() }
 }

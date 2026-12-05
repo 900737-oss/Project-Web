@@ -4,6 +4,7 @@ import es.unizar.urlshortener.links.domain.ShortUrl
 import org.jmolecules.architecture.hexagonal.PrimaryPort
 import org.jmolecules.architecture.hexagonal.SecondaryPort
 import java.util.Optional
+import java.util.concurrent.CompletableFuture
 
 @SecondaryPort
 interface ShortUrlStore {
@@ -12,6 +13,8 @@ interface ShortUrlStore {
     fun findByHash(hash: String): Optional<ShortUrl>
 
     fun deactivate(hash: String): DeactivationOutcome
+
+    fun findByHashForQr(hash: String): Optional<ShortUrl>
 }
 
 @SecondaryPort
@@ -61,7 +64,8 @@ class LinkNotFoundException(
 
 class LinkGoneException(
     hash: String,
-) : RuntimeException("[$hash] has been deactivated")
+    reason: String = "has been deactivated",
+) : RuntimeException("[$hash] $reason")
 
 @PrimaryPort
 fun interface CreateShortUrl {
@@ -77,3 +81,29 @@ fun interface RedirectShortUrl {
 fun interface DeactivateShortUrl {
     fun deactivate(hash: String)
 }
+
+@PrimaryPort
+fun interface GenerateQrCode {
+    fun generate(
+        hash: String,
+        publicUrl: String,
+    ): CompletableFuture<ByteArray>
+}
+
+@PrimaryPort
+fun interface GetQrSource {
+    fun find(hash: String): ShortUrl
+}
+
+@SecondaryPort
+fun interface QrRenderer {
+    fun render(content: String): CompletableFuture<ByteArray>
+}
+
+class QrEncodingException(
+    cause: Throwable,
+) : RuntimeException("QR code encoding failed", cause)
+
+class QrGenerationRejectedException(
+    cause: Throwable,
+) : RuntimeException("QR code generation was rejected", cause)
