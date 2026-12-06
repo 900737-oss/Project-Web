@@ -6,74 +6,95 @@
 
 ## Context
 
-Feature 0005 belongs to `links` and accepts a CSV containing URLs. The user receives a CSV response containing the original columns plus `shortUrl` and `status`. A rejected URL must affect its own row, not abort the remaining records. The CSV format must support RFC 4180 quoting, including commas and newlines inside fields.
+Feature 0005 belongs to `links` and accepts CSV files containing URLs to shorten. The user uploads a CSV and receives a CSV response with the same original columns plus `shortUrl` and `status`. A rejected URL must not abort the remaining records. The format must follow RFC 4180.
 
-`LinkService.create()` already trims and validates a URL, stores the `ShortUrl`, and publishes `ShortUrlCreatedEvent` and `LinkPreviewRequestedEvent` in its transaction. CSV must reuse the existing `CreateShortUrl` application port so each successful row keeps those behaviours. It must not duplicate link validation, persistence or event publication.
+The existing link creation flow already trims, validates and stores URLs, and publishes `ShortUrlCreatedEvent` and `LinkPreviewRequestedEvent`. CSV processing must reuse the existing `CreateShortUrl` use case rather than implement a second link-creation path.
 
-The feature has weight 13. The repository's level table assigns weight 13 to Level 3, which requires a new event type consumed through an in-process Modulith listener. `ShortUrlCreatedEvent` is still required for each successfully created row, but reusing that event alone does not satisfy the Level 3 requirement. Level 4 would require an external broker and a different asynchronous request/result contract; that is not the CSV response specified by the catalogue.
+The feature has weight 13. To meet Level 3, it needs its own batch event consumed through an in-process Modulith listener. `ShortUrlCreatedEvent` alone is not enough because it represents individual link creation, not the result of a complete upload. Level 4 and external broker delivery would introduce a different asynchronous request/result contract, which is outside this feature.
 
-## Modules and events
+## Modules and event
 
 | Role | Module | Responsibility |
 | --- | --- | --- |
-| CSV endpoint and row processing | `links` | Accepts the file, parses the CSV, invokes `CreateShortUrl` per row and produces the response CSV. |
-| Existing link event | `links` | `LinkService.create()` publishes `ShortUrlCreatedEvent` for each created row (and retains `LinkPreviewRequestedEvent`). |
-| New batch event owner / publisher | `links` | Publishes one `CsvUploadCompletedEvent` after a syntactically valid batch has been processed. |
-| Batch metrics consumer | `analytics` | Consumes `CsvUploadCompletedEvent` with `@ApplicationModuleListener` and records upload-level counters. |
+| HTTP endpoint and row processing | `links` | Receives the CSV, validates its structure, processes rows in order and builds the response. |
+| Event owner / publisher | `links` | Owns and publishes `CsvUploadCompletedEvent` once after a structurally valid upload has been processed. |
+| Stats consumer | `analytics` | Consumes `CsvUploadCompletedEvent` through `@ApplicationModuleListener` and stores one upload statistics record per `uploadId`. |
 
-**New event:** `links.CsvUploadCompletedEvent` with an `uploadId`, total row count, created row count, rejected row count and occurrence time. It contains counters only, not the uploaded file or raw URL values.
+**Event:** new `links.CsvUploadCompletedEvent` (`uploadId`, `total`, `created`, `rejected`, `occurredAt`). It contains aggregate counts only, not the contents of the uploaded file.
 
-**Delivery:** in-process Spring Modulith event delivery with `@ApplicationModuleListener`; no `@Externalized`, RabbitMQ exchange or per-row outbox is introduced for this feature.
+**Delivery:** in-process Spring Modulith listener using `@ApplicationModuleListener`. No `@Externalized`, RabbitMQ queue or per-row outbox is introduced for this event.
+
+**CSV library:** Apache Commons CSV, used by the `links` adapters for RFC 4180 parsing and writing.
 
 ## Decision
 
-1. Expose `POST /api/link/csv`. Accept `multipart/form-data` with a file part named `file` and return `200 text/csv;charset=UTF-8` for a valid CSV. The input must contain one `url` column. Preserve all original columns, values and order, then append `shortUrl` and `status`.
+1. Add `POST /api/link/csv`, accepting a multipart request with a file part named `file`. A successful upload returns **200** with `text/csv;charset=UTF-8`. The response preserves the input columns and appends `shortUrl` and `status`.
 
-2. Use Apache Commons CSV with RFC 4180 format for both reading and writing. Keep the library in the `links` CSV adapter; application code must not depend on Apache CSV types. Pin the selected stable library version in the Gradle version catalog when the dependency is added.
+2. Use Apache Commons CSV for both reading and writing. Do not split CSV records manually: quoted commas, escaped quotes and embedded newlines must be handled according to RFC 4180.
 
-3. Parse and validate the complete CSV structure before creating the first link. Quoted commas, embedded newlines and escaped quotes are valid. A missing/empty file, missing or duplicate `url` header, duplicate headers, input columns colliding with `shortUrl` or `status`, inconsistent record width, malformed CSV or invalid text encoding are request-level errors and return the project's Problem Detail response. This avoids partial link creation when the file itself is structurally invalid.
+3. Parse and validate the complete CSV structure before creating the first link. Structural errors are request-level errors and return **400** without creating any links. These include an empty or missing file, a missing or duplicated `url` header, duplicated headers, reserved output headers (`shortUrl` or `status`), records with an incorrect number of columns, malformed CSV and invalid encoding.
 
-4. Process data records in input order. For each row:
-   - A blank `url` produces `BLANK_URL` and an empty `shortUrl`.
-   - A URL rejected by the existing link validation produces `INVALID_URL` and an empty `shortUrl`.
-   - A successfully created link produces `CREATED` and a `shortUrl` built from its returned hash.
-   - Row-level URL rejection does not prevent later rows from being processed.
+4. Process valid data rows in their original order:
+   - Blank URL → `BLANK_URL`.
+   - URL rejected by the existing link validation → `INVALID_URL`.
+   - Successfully created link → `CREATED`, with its public short URL in `shortUrl`.
 
-   The response writer preserves the original input cell values. Repeated URLs are separate records and are processed independently. The `status` values are part of the CSV contract, not HTTP status codes.
+   A row-level URL failure does not stop the rest of the batch. The original input values are preserved. Repeated URLs are processed as separate rows.
 
-5. Invoke the existing `CreateShortUrl` port for each valid row. This keeps the per-link transaction and the existing `ShortUrlCreatedEvent` / `LinkPreviewRequestedEvent` publication in `LinkService.create()`. Do not call `LinkService` internals, write directly to link persistence, or publish `ShortUrlCreatedEvent` a second time from the CSV code. Use the existing `PublicShortUrlBuilder` so CSV output uses the same public origin as `POST /api/link` and QR generation.
+5. Reuse `CreateShortUrl` for each non-blank URL. This keeps CSV creation consistent with the normal link creation flow, including its validation, persistence and existing events. Build the returned public URL with the existing `PublicShortUrlBuilder`.
 
-6. Publish one new `CsvUploadCompletedEvent` after all rows of a syntactically valid upload have been processed. The event carries only `uploadId` and aggregate counters (`total`, `created`, `rejected`) plus its timestamp. `analytics` consumes it through `@ApplicationModuleListener` and stores a per-upload metrics record keyed uniquely by `uploadId`, making event redelivery idempotent. This is the new Level 3 event path; the existing per-row `ShortUrlCreatedEvent` remains unchanged.
+6. After processing a structurally valid upload, publish exactly one `CsvUploadCompletedEvent`. Its counters describe the data rows: `total` is the number of data rows, `created` the number of successfully created links and `rejected` the number of rejected rows. Therefore, `total = created + rejected`. A valid upload with only a header has zero data rows and zero counters. The `analytics` consumer stores one statistics record per `uploadId`; repeated delivery of the same event must be idempotent.
 
-7. Keep row creation synchronous in the HTTP request because the response contains the final short URL for every successful row. The analytics consumer of `CsvUploadCompletedEvent` is asynchronous and is not awaited by the controller. Do not send the rows through an outbox or RabbitMQ for this contract. Level 4 would require returning a job identifier and exposing a later result-retrieval contract, which is outside this feature's catalogue entry.
+7. Row creation remains synchronous so the CSV response contains the result of each row. Processing the batch event in `analytics` is asynchronous and is not awaited by the HTTP request. This is an in-process Modulith event flow, not a RabbitMQ-backed Level 4 implementation.
 
-8. Do not change `POST /api/link`, `GET /{hash}`, QR generation, click logging or preview processing. CSV is an additional adapter and use case in `links`, not a replacement for existing link creation.
+8. Do not change the existing create, redirect, QR, click-ingestion or preview contracts as part of this feature.
+
+## Related tests
+
+| Test / script | What it proves for this ADR |
+| --- | --- |
+| `CsvParserTests` | RFC 4180 parsing, input headers, row structure and malformed CSV handling. |
+| `CsvWriterTests` | CSV response generation, output columns and preservation of row values. |
+| `CsvUploadHttpTests` | Multipart endpoint, response content type and request-level error handling. |
+| `CsvUploadServiceTests` | Ordered row processing, statuses and continued processing after a rejected URL. |
+| `CsvUploadEventPublicationTests` | Publication of one batch event with the expected aggregate counters. |
+| `CsvUploadEventTests` | Consumption of the batch event by the analytics module. |
+| `CsvUploadStatsServiceTests` | Statistics validation and idempotent handling by `uploadId`. |
+| `CsvUploadStatsPersistenceTests` | Persistence of upload statistics. |
+| `CsvUploadAsyncHttpTests` | The HTTP response does not wait for the asynchronous analytics listener. |
+| `CsvUploadEventRedeliveryTests` | Repeated event delivery does not duplicate upload statistics. |
+| `CsvUploadEventRedeliveryPostgresTests` | Redelivery/idempotency against PostgreSQL. |
+| `scripts/test-csv-replicas.ps1` | Planned Compose acceptance across app1, app2 and nginx, including cross-replica redirects. |
+| `ModularityTests` | Module boundaries and hexagonal architecture remain valid. |
 
 ## Consequences
 
-- CSV rows use the existing URL validation, link persistence and public URL configuration.
-- Every successfully created row retains the existing `ShortUrlCreatedEvent` and preview side effect.
-- URL-level failures appear in the output CSV while later records continue.
-- Structural CSV errors fail the request before any short URL is created.
-- The HTTP response waits for the row results but not for the batch metrics listener.
-- `analytics` gains ownership of upload-level aggregate metrics; the unique `uploadId` makes repeated delivery safe, and no new Modulith module is required.
-- The new event is in-process and satisfies the planned Level 3 path, not Level 4 cross-replica broker delivery.
-- No fixed file-size, row-count or throughput limit is introduced by this ADR; any resource limit must be justified against the actual deployment configuration before implementation.
+- CSV uploads reuse the normal link creation path. Successfully created rows continue publishing the existing `ShortUrlCreatedEvent` and `LinkPreviewRequestedEvent`.
+- The new batch event belongs to `links`; aggregate upload statistics belong to `analytics`. No new Modulith module is required.
+- Upload statistics are separate from the existing per-hash `LinkStats`.
+- The HTTP response contains the outcome of every row, while analytics processes the aggregate event asynchronously.
+- Idempotency is required because the analytics listener may receive an event more than once. The same `uploadId` and counters must not create another statistics record; a conflicting payload for an existing `uploadId` must not silently overwrite it.
+- The feature uses in-process Modulith event delivery. It does not claim broker-backed delivery or Level 4.
+- No fixed file-size or row-count limit is introduced by this decision.
 
 ## Alternatives considered
 
 | Option | Why rejected |
 | --- | --- |
-| Parse with `String.split(",")` | Does not support RFC 4180 quoting, embedded newlines or escaped quotes. |
-| Reimplement URL validation or persist links from the CSV adapter | Duplicates `LinkService.create()` and risks losing its transactions and existing events. |
-| Treat an invalid URL as a request-level HTTP error | Contradicts row-by-row processing; one bad URL must not abort the batch. |
-| Use only `ShortUrlCreatedEvent` for Level 3 | The project level table explicitly requires a new event type for weight 13. |
-| Add a separate `imports` Modulith module | Batch counters are analytics data; the existing `analytics` module can own them without adding another module boundary. |
-| Send each row through RabbitMQ/outbox and wait for all results | This is not Level 4-safe and would block the HTTP response on asynchronous work. A true Level 4 design needs a job/result API, not this synchronous CSV response. |
-| Return 202 and a job identifier | Changes the catalogue's upload-and-receive-CSV interaction and requires a separate result-retrieval contract. |
+| Split records manually using commas | Breaks RFC 4180 cases such as quoted commas, escaped quotes and embedded newlines. |
+| Reimplement link validation and persistence in the CSV service | Duplicates the existing link creation rules and risks different behaviour from `POST /api/link`. |
+| Abort the complete upload when one URL is invalid | Conflicts with the requirement to process rows independently. |
+| Use only `ShortUrlCreatedEvent` for upload statistics | It represents individual link creation and does not provide one aggregate result per upload. |
+| Add a new import Modulith module | The endpoint and row processing belong to `links`; the aggregate counters belong to the existing `analytics` module. |
+| Externalize the batch event through RabbitMQ | The feature requires Level 3 in-process event handling, not the separate Level 4 broker-backed request/result flow. |
+| Return `202 Accepted` and process the complete CSV as a background job | Would change the required synchronous CSV response, which must contain each row's result. |
 
 ## Evidence (defence)
 
-- [ ] Code / PR link
-- [ ] Test or command that proves the decision (`./gradlew test`, k6, `docker compose …`)
-- [ ] Diagram or Modulith doc snippet (`build/spring-modulith-docs/`) if structure changed
+- [x] Implementation of the CSV endpoint, parser, writer and row-processing service on the feature branch.
+- [x] `CsvUploadCompletedEvent` is published once per structurally valid upload and consumed by `analytics`.
+- [x] CSV tests pass, including structural errors, row-level rejections, asynchronous handling and event redelivery.
+- [x] PostgreSQL persistence and idempotency tests pass.
+- [x] Compose cross-replica acceptance passes using `scripts/test-csv-replicas.ps1`.
+- [x] `./gradlew check` passes, including `ModularityTests` and the hexagonal architecture checks.
+
