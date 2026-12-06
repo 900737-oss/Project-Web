@@ -11,6 +11,7 @@ jmolecules = "2025.0.2"
 detekt = "2.0.0-alpha.6"
 ktlint = "12.2.0"
 zxing = "3.5.4"
+commonsCsv = "1.14.1"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
@@ -52,3 +53,4 @@ jmolecules-hexagonal = { module = "org.jmolecules:jmolecules-hexagonal-architect
 jmolecules-archunit = { module = "org.jmolecules.integrations:jmolecules-archunit" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 zxing-javase = { module = "com.google.zxing:javase", version.ref = "zxing" }
+commons-csv = { module = "org.apache.commons:commons-csv", version.ref = "commonsCsv" }
