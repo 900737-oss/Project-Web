@@ -1,88 +1,48 @@
-# Feature: Async Click Ingestion via Outbox → Broker
+# Feature: Async Click Ingestion via Outbox and Broker
 
 ## Decision
 
-**Owner module**: `clicks` | **Event-coupled**: Y
+**Owner module**: `clicks` | **Event-coupled**: Y (`links` publishes the new `ClickIngestionRequestedEvent` and RabbitMQ delivers it to `clicks` and `analytics`)
 
-Externalizes `ClickLoggedEvent` (owned by `clicks`) to RabbitMQ after a successful
-redirect commits. `links` still publishes the event from `LinkService.redirect`.
-With the `broker` profile, Modulith sends it through the durable exchange
-`urlshortener.click-logged`; `clicks` and `analytics` each consume from their own
-queue. Without that profile, the seed in-process listeners stay active. Consumers
-are idempotent on `eventId`. If RabbitMQ is down, `GET /{hash}` still returns 307;
-`IncompleteClickLoggedRepublisher` resubmits incomplete click publications when the
-broker returns. See [ADR 0008](../adr/0008-click-logged-broker.md).
+A successful redirect returns 307 and schedules click ingestion. In Compose, `links` creates and publishes one `ClickIngestionRequestedEvent` during the redirect transaction. The new public event type belongs to `clicks` and carries `hash`, `occurredAt` and `eventId`. Spring Modulith sends it to RabbitMQ after commit, where two durable queues deliver it independently to the click log and analytics. The JDBC event registry retains incomplete publications for retry after an outage. The default local profile uses the in-process `ClickLoggedEvent`.
 
-**Traps**: the seed path alone is in-process and does not meet Level 4 / weight 21;
-forgetting the `!broker` / `broker` split double-counts; broker-down must leave the
-307 in place; at-least-once delivery needs idempotency (`eventId`).
+**Traps**: Waiting for the broker can delay redirects. At-least-once delivery must preserve `eventId` to avoid double increments. The new event keeps the existing routing key and payload fields so the consumers can read older queued publications.
 
-**Technology hints**: Spring Modulith `@Externalized` + JDBC Event Publication
-Registry; RabbitMQ; `@RabbitListener`; scheduled incomplete-publication resubmit.
+**Technology hints**: Spring Modulith `@Externalized` and JDBC Event Publication Registry, RabbitMQ, `@RabbitListener` and scheduled resubmission.
 
 ---
 
 - **Weight:** 21
 - **Event-coupled:** Y
-
----
-
-
-
 - **ADR:** [0008](../adr/0008-click-logged-broker.md)
 
-### Acceptance criteria
+## Acceptance criteria
 
-Team catalogue criteria and the instructor minimum common set, merged without
-duplicates:
+- [x] Without the `broker` profile, a successful redirect returns 307 and `GET /api/stats/{hash}` eventually reports the click. `ClickInProcessIngestionTests`.
+- [x] A missing hash returns 404 Problem Detail without recording a click. `ClickUnknownHashTests`.
+- [x] With `broker`, a successful redirect returns 307 with the original target in `Location` while click ingestion runs asynchronously. It publishes exactly one `ClickIngestionRequestedEvent` with the redirected hash, and Spring Modulith sends it to RabbitMQ after commit. Its delivery appends one row in `clicks` and increments the per-hash total in `analytics`. [`ClickLoggedBrokerTests`](../../src/test/kotlin/es/unizar/urlshortener/clicks/ClickLoggedBrokerTests.kt) and the [Compose acceptance script](../../scripts/test-async-click-ingestion.ps1).
+- [x] The click log and analytics count a shared `eventId` once when RabbitMQ delivers legacy `ClickLoggedEvent` and new `ClickIngestionRequestedEvent` messages for the same click. `ClickLoggedBrokerTests`.
+- [x] With RabbitMQ stopped, the redirect still returns 307. After RabbitMQ restarts, the persisted publication is delivered and the count reaches 1 without repeating the redirect. `ClickBrokerDowntimeTests`.
+- [x] A redirect on app1 is visible in stats queried on app2 or through nginx. [Compose acceptance script](../../scripts/test-async-click-ingestion.ps1).
 
-#### Success
+**Verification evidence**
 
-- [x] Without the broker profile, `GET /{hash}` returns **307** and `GET /api/stats/{hash}` still reports `totalClicks`. — `ClickInProcessIngestionTests`.
-- [x] An unknown hash returns **404** `ProblemDetails` and does not increase a count. — `ClickUnknownHashTests`.
-- [x] `GET /{hash}` returns **307** with `Location` = target without waiting for `totalClicks` to increase. — `ClickLoggedBrokerTests`.
-- [x] `GET /{hash}` returns **307** with `Location` = target while the broker is down. — `ClickBrokerDowntimeTests`; Compose stop of `rabbit`.
-- [x] After the broker is back, `GET /api/stats/{hash}` shows `totalClicks` 1 for that redirect, with no manual replay. — `ClickBrokerDowntimeTests`; `IncompleteClickLoggedRepublisher` in Compose.
-- [x] `ClickLoggedEvent` is externalized to the broker after the redirect transaction commits (weight 21 is not met by the in-process listener alone). — `ClickLoggedBrokerTests`; queues `urlshortener.clicks.click-logged` and `urlshortener.analytics.click-logged`.
+**Level 4 (weight 21).** The new `ClickIngestionRequestedEvent` crosses module boundaries from `links` to `clicks` and `analytics` through RabbitMQ. Each consumer module has a durable queue, `urlshortener.clicks.click-logged` and `urlshortener.analytics.click-logged` respectively. Run `./gradlew test --tests '*ClickLoggedBrokerTests' --tests '*ClickBrokerDowntimeTests'` with Docker to check which event type is published, broker delivery, deduplication and recovery. With the Compose stack running, `pwsh -File scripts/test-async-click-ingestion.ps1` redirects through app1 and verifies the click log and the resulting total through app2 and nginx.
 
-#### Both replicas
+On 2026-12-08, a redirect on app1 produced one click row with one event ID and a total of 1 on both replicas and through nginx.
 
-- [x] The same `eventId` leaves `totalClicks` at 1, including when the redirect and the stats read hit different replicas. — `scripts/test-async-click-ingestion.ps1`.
-
-#### Events
-
-- [x] One redirect increases `totalClicks` by 1. Delivering the same `eventId` twice leaves the count unchanged (click log and stats). — `ClickLoggedBrokerTests` redelivery case.
-
-### Verification commands
-
-- `./gradlew check`: lint, static analysis, tests, coverage and module boundaries.
-- `./gradlew test --tests 'es.unizar.urlshortener.clicks.ClickInProcessIngestionTests' --tests 'es.unizar.urlshortener.clicks.ClickUnknownHashTests' --tests 'es.unizar.urlshortener.clicks.ClickLoggedBrokerTests' --tests 'es.unizar.urlshortener.clicks.ClickBrokerDowntimeTests'`: in-process path, unknown hash, broker delivery/idempotency and broker-down recovery (Docker required for broker tests).
-- `docker compose up --build -d --wait`, then `pwsh -File scripts/test-async-click-ingestion.ps1`: cross-replica product acceptance (redirect on `app1`, `totalClicks=1` on `app2` / `app1` / `lb`).
-- Manual broker-outage check: create a link with Rabbit up, `docker compose stop rabbit`, `GET /{hash}` → 307, `docker compose start rabbit`, wait for the republisher (~5–15 s), `GET /api/stats/{hash}` → `totalClicks` 1 without repeating the redirect.
-
-### Verification evidence
-
-1. `gradlew.bat check` passed on the feature branch (ktlint, detekt, tests, JaCoCo gate, `ModularityTests`).
-2. Broker Testcontainers suite: `ClickLoggedBrokerTests` (307 then stats via Rabbit; same `eventId` ingested once) and `ClickBrokerDowntimeTests` (307 while Rabbit is down; automatic outbox resubmit restores ingestion without a second `GET /{hash}`).
-3. In-process and contract checks: `ClickInProcessIngestionTests` (no broker profile) and `ClickUnknownHashTests` (404, no click rows).
-4. `docker compose up --build -d --wait` started PostgreSQL, Redis, RabbitMQ, `app1`, `app2` and nginx. `rabbitmqctl list_queues` showed `urlshortener.clicks.click-logged` and `urlshortener.analytics.click-logged` with 2 consumers each.
-5. `scripts/test-async-click-ingestion.ps1` passed: created hash `1006`, redirect on `app1`, `totalClicks=1` on `app2`/`app1`/`lb`, one click row and one distinct `event_id`.
-6. Manual Compose recovery (hash `100C`): create with Rabbit up → stop Rabbit → `GET /100C` returned 307 with the target `Location` → start Rabbit → without repeating the redirect, `GET /api/stats/100C` reported `totalClicks: 1` after `IncompleteClickLoggedRepublisher` ran.
-
-### Qualities
-
-These are claimed grades supported by the verification recorded above.
+## Qualities
 
 | Quality | Assessed | How to test |
 | --- | --- | --- |
-| **Correctness** | 5 | `ClickInProcessIngestionTests`, `ClickUnknownHashTests`, `ClickLoggedBrokerTests`, `ClickBrokerDowntimeTests`: 307/404 contracts, broker delivery, idempotent `eventId`, recovery without manual replay. |
-| **Scalability** | 3.5 | `scripts/test-async-click-ingestion.ps1` against two Compose replicas; durable queues with 2 consumers; broker-down Compose run with automatic outbox resubmit. |
-| **Engineering** | 1.5 | ADR [0008](../adr/0008-click-logged-broker.md); `ModularityTests` green; `./gradlew check` green on this branch. |
+| Correctness | 5 | Run the local, broker and outage tests plus the Compose script. |
+| Scalability | 3.5 | Verify publication of the new event, durable delivery to both modules and automatic recovery after the broker outage. |
+| Engineering | 1.5 | Run `./gradlew check` and review ADR 0008 and the AI disclosure. |
 
 **Indicative total:** 10 / 10
 
-### AI disclosure
+## AI disclosure
 
-- **Tools / skills:** Cursor agent, Gemini
-- **Used for:** feature planning and development roadmap; explaining Modulith/Rabbit click ingestion and related design choices; assistance with complex technical implementation to work more efficiently; improving adr and feature card wording.
-- **Human-reviewed:** implementation, broker/outbox changes, tests, Compose verification and feature/adr documentation.
+- **Tools / skills:** Cursor agent, Gemini, OpenAI Codex.
+- **Used for:** Click-ingestion architecture and implementation guidance, the new event and compatibility path, broker tests, and preparation of the feature card and ADR.
+- **Human-reviewed:** implementation, broker/outbox changes, tests, Compose verification and feature/adr documentation. This review covers the original implementation. Human review of the dedicated `ClickIngestionRequestedEvent` and its compatibility tests is unconfirmed.

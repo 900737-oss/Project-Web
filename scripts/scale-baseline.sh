@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replica-failover smoke against the product LB (same compose project).
-# Usage: ./scripts/scale-baseline.sh [BASE_URL]
+# Usage: bash scripts/scale-baseline.sh [BASE_URL]
 set -euo pipefail
 BASE="${1:-http://localhost:8080}"
 

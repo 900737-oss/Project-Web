@@ -6,4 +6,7 @@
 **/build
 build
 TEAM.md
+output
+sites
+tmp
 *.iml

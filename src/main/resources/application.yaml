@@ -1,6 +1,9 @@
 spring:
   application:
     name: urlshortener
+  mvc:
+    problemdetails:
+      enabled: true
   task:
     execution:
       pool:
@@ -37,7 +40,7 @@ urlshortener:
   links:
     redirect-cache-ttl: 1h
   clicks:
-    # reintento periódico del outbox Modulith (perfil broker) tras caídas de Rabbit
+    # Retry incomplete click publications after a RabbitMQ outage.
     incomplete-publication-resubmit-delay-ms: 5000
   analytics:
     processed-click-retention: 7d
@@ -77,7 +80,7 @@ spring:
 
 ---
 # Externalize module events through RabbitMQ.
-# Activate: docker compose --profile broker up
+# Compose sets the Spring broker profile on both replicas.
 spring:
   config:
     activate:

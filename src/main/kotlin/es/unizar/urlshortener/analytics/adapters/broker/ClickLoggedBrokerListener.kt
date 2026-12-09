@@ -1,6 +1,7 @@
 package es.unizar.urlshortener.analytics.adapters.broker
 
 import es.unizar.urlshortener.analytics.application.UpdateLinkStats
+import es.unizar.urlshortener.clicks.ClickIngestionRequestedEvent
 import es.unizar.urlshortener.clicks.ClickLoggedEvent
 import org.springframework.amqp.core.Binding
 import org.springframework.amqp.core.BindingBuilder
@@ -13,8 +14,7 @@ import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
 
 /**
- * Cola durable propia de analytics sobre el exchange de [ClickLoggedEvent],
- * aislada del consumidor del log en clicks.
+ * Independent durable queue for analytics on the shared click exchange.
  */
 @Configuration
 @Profile("broker")
@@ -34,14 +34,13 @@ class AnalyticsClickLoggedBrokerConfiguration {
     }
 }
 
-/** Actualiza las stats cuando [ClickLoggedEvent] llega por RabbitMQ. */
 @Component
 @Profile("broker")
 class AnalyticsClickLoggedBrokerListener(
     private val updateLinkStats: UpdateLinkStats,
 ) {
     @RabbitListener(queues = [AnalyticsClickLoggedBrokerConfiguration.QUEUE])
-    fun onClick(event: ClickLoggedEvent) {
-        updateLinkStats.onClick(event)
+    fun onClick(event: ClickIngestionRequestedEvent) {
+        updateLinkStats.onClick(event.toClickLoggedEvent())
     }
 }

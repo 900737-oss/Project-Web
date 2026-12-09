@@ -6,7 +6,7 @@ Start the stack with: docker compose up --build -d --wait
 (Rabbit is in the default stack; apps use docker,broker.)
 Then run: pwsh -File scripts/test-async-click-ingestion.ps1
 
-Redirects on app1 and reads stats on app2 (shared Postgres + durable ClickLoggedEvent).
+Redirects on app1 and reads stats on app2 (shared Postgres + durable ClickIngestionRequestedEvent).
 #>
 [CmdletBinding()]
 param(

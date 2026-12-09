@@ -23,10 +23,6 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.rabbitmq.RabbitMQContainer
 import java.util.concurrent.TimeUnit
 
-/**
- * Con el broker caido el redirect sigue en 307, al volver, el republisher periódico
- * reenvía el ClickLoggedEvent incompleto (sin repetir el GET a mano)
- */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
 @ActiveProfiles("broker")
@@ -69,7 +65,6 @@ class ClickBrokerDowntimeTests {
         }
 
         awaitRabbitPublishWorks()
-        // IncompleteClickLoggedRepublisher reenvía solos los eventos pendientes.
         awaitIngested(hash, clicks = 1)
     }
 

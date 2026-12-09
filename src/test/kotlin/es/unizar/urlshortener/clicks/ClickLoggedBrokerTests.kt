@@ -5,6 +5,7 @@ import es.unizar.urlshortener.RabbitContainer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import org.springframework.amqp.rabbit.core.RabbitTemplate
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -12,6 +13,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.modulith.test.PublishedEvents
+import org.springframework.modulith.test.PublishedEventsExtension
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -19,17 +22,15 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-/**
- * Con perfil broker, el redirect no espera a las stats, ClickLoggedEvent llega por RabbitMQ
- * Una reentrega con el mismo eventId solo se ingiere una vez
- */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
 @ActiveProfiles("broker")
 @AutoConfigureMockMvc
 @Import(RabbitContainer::class)
+@ExtendWith(PublishedEventsExtension::class)
 class ClickLoggedBrokerTests {
     @Autowired
     lateinit var mockMvc: MockMvc
@@ -41,7 +42,7 @@ class ClickLoggedBrokerTests {
     lateinit var jdbc: JdbcTemplate
 
     @Test
-    fun `redirect returns 307 immediately and stats rise through the durable broker`() {
+    fun `redirect publishes the ingestion request and stats rise through the durable broker`(published: PublishedEvents) {
         val target = "https://example.com/broker-click-${System.nanoTime()}"
         val hash = createLink(target)
         awaitTotalClicks(hash, clicks = 0)
@@ -51,6 +52,8 @@ class ClickLoggedBrokerTests {
             .andExpect(status().isTemporaryRedirect)
             .andExpect(header().string("Location", target))
 
+        assertEquals(hash, published.ofType(ClickIngestionRequestedEvent::class.java).single().hash)
+        assertEquals(0, published.ofType(ClickLoggedEvent::class.java).count())
         awaitTotalClicks(hash, clicks = 1)
     }
 
@@ -59,7 +62,9 @@ class ClickLoggedBrokerTests {
         val hash = createLink("https://example.com/broker-redelivery-${System.nanoTime()}")
         awaitTotalClicks(hash, clicks = 0)
 
-        val event = ClickLoggedEvent(hash = hash)
+        val event = ClickIngestionRequestedEvent(hash = hash, occurredAt = Instant.now())
+        // A message from the previous release has the same wire fields, including eventId.
+        rabbitTemplate.convertAndSend(ClickLoggedEvent.EXCHANGE, ClickLoggedEvent.ROUTING_KEY, event.toClickLoggedEvent())
         repeat(REDELIVERIES) {
             rabbitTemplate.convertAndSend(ClickLoggedEvent.EXCHANGE, ClickLoggedEvent.ROUTING_KEY, event)
         }

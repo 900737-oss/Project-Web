@@ -65,17 +65,18 @@ class LinkController(
     fun deactivate(
         @PathVariable hash: String,
         @RequestHeader(name = "X-Admin-Token", required = false) providedToken: String?,
-    ): ResponseEntity<Map<String, String>> {
+    ): ResponseEntity<ProblemDetail> {
         if (!isAuthorized(providedToken)) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(mapOf("error" to "unauthorized"))
+            val problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "A valid X-Admin-Token is required.")
+            return ResponseEntity.of(problem).build()
         }
         deactivateShortUrl.deactivate(hash)
         return ResponseEntity.noContent().build()
     }
 
     @ExceptionHandler(InvalidUrlException::class)
-    fun invalidUrl(ex: InvalidUrlException): ResponseEntity<Map<String, String>> =
-        ResponseEntity.badRequest().body(mapOf("error" to (ex.message ?: "invalid url")))
+    fun invalidUrl(ex: InvalidUrlException): ResponseEntity<ProblemDetail> =
+        ResponseEntity.of(ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.message ?: "Invalid URL.")).build()
 
     @ExceptionHandler(LinkNotFoundException::class)
     fun notFound(ex: LinkNotFoundException): ResponseEntity<ProblemDetail> =

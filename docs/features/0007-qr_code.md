@@ -1,122 +1,51 @@
 # Feature: QR Code Generation
 
-## Decision (required by 2 October)
+## Decision
 
-**Owner module**: `links` | **Event-coupled**: N
+**Owner module**: `links` | **Event-coupled**: N (QR generation reads link availability and runs on a local executor)
 
-Generates a QR code PNG (or SVG) for any shortened URL on demand via content negotiation (Accept: image/png). Optionally embedded as a Base64 field in the creation response.
+Users request a 256 × 256 PNG from `GET /api/link/{hash}/qr`. The image encodes the public short URL from the creation response. The renderer runs asynchronously, and only the subsequent redirect records a click.
 
-**Traps**: large QR payloads generated synchronously on every redirect poll; content negotiation conflicts with other features that extend the creation response; image format mismatch between on-the-fly generation and cached responses.
+**Traps**: An unbounded renderer queue can exhaust a replica. Expired and deactivated hashes must be rejected, and both replicas need the same public origin.
 
-**Technology hints**: ZXing (core + javase); @RequestMapping(produces = "image/png");
-Spring StreamingResponseBody for large images.
+**Technology hints**: ZXing, Spring MVC content negotiation, a bounded `ThreadPoolTaskExecutor` and an injected clock for expiration checks.
 
 ---
 
 - **Weight:** 8
 - **Event-coupled:** N
+- **ADR:** [0007](../adr/0007-qr-code.md)
 
----
+## Acceptance criteria
 
-## Later (after the 2 October agreement)
+- [x] `GET /api/link/{hash}/qr` returns 200 with `Content-Type: image/png` for `Accept: image/png`. `QrCodeHttpTests`.
+- [x] The same endpoint returns 200 with `Content-Type: image/png` for `Accept: image/*`. `QrCodeHttpTests`.
+- [x] The same endpoint returns 200 with `Content-Type: image/png` for `Accept: */*`. `QrCodeHttpTests`.
+- [x] The same endpoint also returns PNG when the client omits the `Accept` header. `QrCodeHttpTests`.
+- [x] Unknown hashes return 404 Problem Detail and unsupported representations return 406 Problem Detail. In both cases the renderer remains idle. `QrCodeHttpTests`.
+- [x] An expired or deactivated link returns 410 Problem Detail. Expiration takes effect at the exact `expiresAt` instant, and links with an expiration date bypass the redirect cache. Deactivated links return 410 even after a redirect has populated the cache. `QrCodeHttpTests`, `QrCodeExpirationTests`, `LinkServiceExpirationTests`.
+- [x] The PNG from app1, app2 and nginx decodes to the public short URL in the `Location` header of `POST /api/link`. Resolving it returns 307 with the original target in `Location`. [Compose acceptance script](../../scripts/test-qr-replicas.ps1).
+- [x] QR requests leave the click count unchanged. `GET /{hash}` still returns 307 with `Accept: image/png` and records a click while the QR renderer remains idle. `QrCodeHttpTests` and the Compose script.
+- [x] Executor saturation, timeout and encoding failures return Problem Details with status 503, 504 and 500 respectively. `QrCodeAsyncTests`, `QrCodeTimeoutTests`, `QrCodeEncodingFailureTests`.
 
-- **ADR:** [docs/adr/0007-qr-code.md](../adr/0007-qr-code.md)
+**Verification evidence**
 
+**Level 2.** `QrCodeAsyncTests` verifies off-request-thread rendering and fills the executor to demonstrate bounded rejection. Each replica uses two workers and a queue of up to 32 jobs. Run `./gradlew test --tests '*QrCode*Tests'` and, with Compose ready, `pwsh -File scripts/test-qr-replicas.ps1` for PNG decoding on both replicas and through nginx.
 
-### Acceptance criteria
+On 2026-12-08, the Compose script decoded three PNGs to the same public URL, confirmed zero click rows from the QR requests and resolved the decoded URL with HTTP 307.
 
-#### Success
-
-- [x] `GET /api/link/{hash}/qr` with `Accept: image/png` returns **200** and `Content-Type: image/png`.
-- [x] `GET /api/link/{hash}/qr` with `Accept: image/*` returns **200** and `Content-Type: image/png`.
-- [x] `GET /api/link/{hash}/qr` with `Accept: */*` returns **200** and `Content-Type: image/png`.
-- [x] `GET /api/link/{hash}/qr` without an `Accept` header returns **200** and `Content-Type: image/png`.
-- [x] The PNG decodes to the exact absolute short URL returned by the `Location` header of `POST /api/link`, not the original target. — `scripts/test-qr-replicas.ps1`, `verifyQrPng`.
-- [x] The decoded short URL resolves through the public endpoint to **307** with `Location` equal to the original target. — `scripts/test-qr-replicas.ps1`.
-
-#### Rejection
-
-- [x] An unknown hash returns **404** Problem Detail without generating an image.
-- [x] An unsupported `Accept` returns **406** Problem Detail without generating an image.
-- [x] An expired or deactivated hash returns **410** Problem Detail without generating an image.
-
-#### Both replicas
-
-- [x] Direct requests to app1 and app2, and a request through nginx, return decodable PNG images containing the same public short URL. — `scripts/test-qr-replicas.ps1` (PASS, 2026-12-05).
-
-#### Redirects and side effects
-
-- [x] `GET /{hash}` with `Accept: image/png` continues returning **307** Temporary Redirect. The QR renderer is not invoked.
-- [x] Requesting QR images does not increase the corresponding click count in PostgreSQL. — `scripts/test-qr-replicas.ps1`.
-- [x] A normal redirect continues recording its click. — `QrCodeHttpTests`.
-
-#### Status and expiration
-
-- [x] A deactivated hash returns **410** even after the redirect cache has been populated.
-- [ ] An expired hash returns **410** from the exact `expiresAt` instant onwards. The test uses a controlled clock.
-- [x] Links with an expiration date are not served from an outdated redirect cache entry.
-
-### Scale evidence
-
-Expected architectural level: **Level 2 — asynchronous execution**.
-
-- [x] QR generation executes outside the servlet request thread. — `QrCodeAsyncTests`.
-- [x] The executor has two workers and a bounded queue of 32 jobs per replica. Excess submissions return **503** Problem Detail. — `QrCodeAsyncTests`.
-- [x] Generation timeout returns **504** and encoding failures return **500** Problem Detail, without returning partial PNG data. — `QrCodeTimeoutTests`, `QrCodeEncodingFailureTests`.
-- [x] The QR renderer correctly handles real encoding failures and executor rejection. — `QrCodeRendererTests`.
-- [ ] Existing product k6 regression.
-
-### Qualities
+## Qualities
 
 | Quality | Assessed | How to test |
 | --- | --- | --- |
-| **Correctness** | 5 | All acceptance criteria and Compose cross-replica checks. |
-| **Scalability** | 3.5 | `scripts/test-qr-replicas.ps1` against two Compose replicas and the load balancer. |
-| **Engineering** | 1.5 | AI disclosure, `./gradlew check` pass, ADR [0007](../adr/0007-qr-code.md) and `ModularityTests` pass. |
+| Correctness | 5 | Run the QR HTTP and renderer tests and decode the Compose PNGs. |
+| Scalability | 3.5 | Verify the asynchronous execution and saturation behavior in `QrCodeAsyncTests`. |
+| Engineering | 1.5 | Run `./gradlew check` and review ADR 0007 and the AI disclosure. |
 
-**Indicative total:** 0 / 10
+**Indicative total:** 10 / 10
 
-### Verification commands
+## AI disclosure
 
-- `.\gradlew.bat check bootJar`: ktlint, detekt, tests, JaCoCo and modularity.
-- `pwsh -File scripts/test-qr-replicas.ps1`: Compose acceptance with app1, app2, nginx, PNG decoding and public redirect.
-- `docker compose --profile load run --rm k6`: existing product load test (deferred).
-- QR-specific k6 command: to be added when the QR load test is implemented.
-
-### Verification evidence — 2026-12-05
-
-#### Compose cross-replica acceptance
-
-**Command:**
-
-`pwsh -File scripts/test-qr-replicas.ps1`
-
-**Result:** PASS.
-
-The script verified:
-
-1. app1, app2 and nginx were ready.
-2. Link creation returned the expected public URL.
-3. app1 returned HTTP 200 and `image/png`.
-4. app2 returned HTTP 200 and `image/png`.
-5. nginx returned HTTP 200 and `image/png`.
-6. The three downloaded PNG files decoded successfully using the project's ZXing verifier.
-7. All three decoded values matched `http://localhost:8080/1000`.
-8. QR requests did not increase the click count in PostgreSQL.
-9. Resolving the public URL returned HTTP 307 with the original target in `Location`.
-
-**PNG evidence directory:**
-
-`build/qr-acceptance/11896bae758e4da28b216b308ab4b670/`
-
-- `qr-11896bae758e4da28b216b308ab4b670-app1.png`
-- `qr-11896bae758e4da28b216b308ab4b670-app2.png`
-- `qr-11896bae758e4da28b216b308ab4b670-lb.png`
-
-**Commit:**
-
-### AI disclosure
-
-- **Tools / skills:** ChatGPT;
-- **Used for:** repository analysis, development guidance, code review, test design, documentation.
+- **Tools / skills:** ChatGPT, OpenAI Codex.
+- **Used for:** Implementation guidance, code review, test design, and final documentation review.
 - **Human-reviewed:** implementation, tests, Compose verification and feature/adr documentation.

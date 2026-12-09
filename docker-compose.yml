@@ -77,11 +77,8 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: urlshortener
       RABBITMQ_DEFAULT_PASS: urlshortener
-    ports:
-      - "5672:5672"      # AMQP
-      - "15672:15672"    # management UI
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
       interval: 10s
       timeout: 5s
       retries: 10

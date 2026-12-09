@@ -3,6 +3,7 @@ package es.unizar.urlshortener.links.application
 import es.unizar.urlshortener.links.domain.ShortUrl
 import org.jmolecules.architecture.hexagonal.PrimaryPort
 import org.jmolecules.architecture.hexagonal.SecondaryPort
+import java.time.Instant
 import java.util.Optional
 import java.util.concurrent.CompletableFuture
 
@@ -37,6 +38,14 @@ fun interface UrlValidator {
 @SecondaryPort
 fun interface ShortCodeSource {
     fun next(): String
+}
+
+@SecondaryPort
+fun interface PublishRedirectClick {
+    fun publish(
+        hash: String,
+        occurredAt: Instant,
+    )
 }
 
 data class CreatedShortUrl(

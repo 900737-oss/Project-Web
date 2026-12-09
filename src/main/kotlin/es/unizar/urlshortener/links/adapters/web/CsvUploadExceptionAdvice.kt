@@ -2,11 +2,12 @@ package es.unizar.urlshortener.links.adapters.web
 
 import es.unizar.urlshortener.links.application.CsvFormatException
 import jakarta.servlet.http.HttpServletRequest
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
-import org.springframework.web.HttpMediaTypeNotSupportedException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.multipart.MaxUploadSizeExceededException
@@ -15,6 +16,7 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 import java.net.URI
 
 @RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 class CsvUploadExceptionAdvice {
     @ExceptionHandler(
         CsvFormatException::class,
@@ -47,20 +49,10 @@ class CsvUploadExceptionAdvice {
         )
     }
 
-    @ExceptionHandler(HttpMediaTypeNotSupportedException::class)
-    fun unsupportedMediaType(request: HttpServletRequest): ResponseEntity<ProblemDetail> =
-        problem(
-            status = HttpStatus.UNSUPPORTED_MEDIA_TYPE,
-            title = "Unsupported Media Type",
-            detail = "The CSV endpoint requires multipart/form-data.",
-            type = "csv-unsupported-media-type",
-            request = request,
-        )
-
     @ExceptionHandler(MaxUploadSizeExceededException::class)
     fun payloadTooLarge(request: HttpServletRequest): ResponseEntity<ProblemDetail> =
         problem(
-            status = HttpStatus.PAYLOAD_TOO_LARGE,
+            status = HttpStatus.CONTENT_TOO_LARGE,
             title = "Payload Too Large",
             detail = "The uploaded CSV file exceeds the configured multipart limit.",
             type = "csv-payload-too-large",

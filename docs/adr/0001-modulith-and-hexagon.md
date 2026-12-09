@@ -1,6 +1,6 @@
 # ADR 0001: Modulith modules with jMolecules hexagon
 
-- **Status:** Accepted (seed)
+- **Status:** Accepted
 - **Date:** 2026-09-07
 - **Deciders:** Course seed (IW 2627)
 
@@ -10,17 +10,15 @@ The product is a modular monolith graded as **Boot jar(s) + Compose**. We need M
 
 ## Decision
 
-1. Use **Spring Modulith** application modules: `links`, `clicks`, `analytics` (closed; events in base packages).
-2. Inside each module, keep **domain / application / adapters** packages.
+1. Use **Spring Modulith** application modules: `links`, `clicks` and `analytics`. [ADR 0004](0004-link-preview-broker.md) adds `preview` using the same closed boundaries and base-package event APIs.
+2. Inside each module, keep **application / adapters** packages and a **domain** package where needed.
 3. Mark hexagon roles with **jMolecules** stereotypes (`@Application`, `@PrimaryPort` / `@SecondaryPort`, `@PrimaryAdapter` / `@SecondaryAdapter`).
-4. Enforce with `ApplicationModules.verify(VerificationOptions…​.withAdditionalVerifications(ensureHexagonal(SEMI_STRICT)))` plus light ArchUnit guards (domain framework-free; application ↛ adapters).
+4. Enforce with `ApplicationModules.verify(defaults().withAdditionalVerifications(ensureHexagonal(SEMI_STRICT)))`.
 5. Driving adapters depend on **primary ports**; driven adapters implement **secondary ports**.
 
 ## Consequences
 
-- Defence can cite Modulith + jMolecules docs and failing `./gradlew test`.
 - `SEMI_STRICT` allows secondary adapters to use application/domain types on port signatures (practical for JPA mappers). Stricter `STRICT` remains an optional grown ADR.
-- Students must ADR any move to jMolecules-off, `STRICT`, or nested `@ApplicationModule` layers.
 
 ## Alternatives considered
 
@@ -30,3 +28,9 @@ The product is a modular monolith graded as **Boot jar(s) + Compose**. We need M
 | `ensureHexagonal(STRICT)` | Requires DTOs on every port edge; heavier for weight-0 seed |
 | Global hexagon like `urlshortener-main` | Conflicts with Modulith-as-primary teaching goal |
 | Flat Modulith packages | Weaker ports/adapters teaching signal |
+
+## Evidence (defence)
+
+- [x] [Application entry point](../../src/main/kotlin/es/unizar/urlshortener/Application.kt) and [links application ports](../../src/main/kotlin/es/unizar/urlshortener/links/application/LinkPorts.kt).
+- [x] [`ModularityTests`](../../src/test/kotlin/es/unizar/urlshortener/ModularityTests.kt) exercises both boundary and hexagonal rules. Run `./gradlew test --tests '*ModularityTests'`.
+- [x] [Modulith component diagram](diagrams/0004-components.puml) shows the four-module structure after ADR 0004.

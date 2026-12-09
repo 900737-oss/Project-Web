@@ -5,8 +5,7 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Entrega al menos una vez: los consumidores deben ignorar un eventId ya procesado.
- * Con el perfil broker, Modulith lo externaliza a un exchange durable de RabbitMQ.
+ * In-process click event. The AMQP mapping also lets the outbox replay publications from older releases.
  */
 @Externalized(ClickLoggedEvent.TARGET)
 data class ClickLoggedEvent(

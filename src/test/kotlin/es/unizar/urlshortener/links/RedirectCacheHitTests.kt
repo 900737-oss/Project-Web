@@ -2,6 +2,7 @@ package es.unizar.urlshortener.links
 
 import es.unizar.urlshortener.clicks.ClickLoggedEvent
 import es.unizar.urlshortener.links.adapters.cache.InMemoryRedirectCache
+import es.unizar.urlshortener.links.adapters.config.LinksConfiguration
 import es.unizar.urlshortener.links.adapters.web.LinkController
 import es.unizar.urlshortener.links.adapters.web.PublicShortUrlBuilder
 import es.unizar.urlshortener.links.application.LinkService
@@ -32,18 +33,17 @@ class RedirectCacheHitTests {
         val cache = InMemoryRedirectCache()
         val published = mutableListOf<Any>()
         val events = ApplicationEventPublisher { published.add(it) }
-        val service = LinkService(store, cache, UrlValidator { true }, ShortCodeSource { hash }, events, Clock.systemUTC())
-        val http =
-            MockMvcBuilders
-                .standaloneSetup(
-                    LinkController(
-                        service,
-                        service,
-                        service,
-                        "test-admin-token",
-                        PublicShortUrlBuilder("http://localhost:8080"),
-                    ),
-                ).build()
+        val service =
+            LinkService(
+                store,
+                cache,
+                UrlValidator { true },
+                ShortCodeSource { hash },
+                events,
+                Clock.systemUTC(),
+                LinksConfiguration().localRedirectClicks(events),
+            )
+        val http = MockMvcBuilders.standaloneSetup(controller(service)).build()
         `when`(store.findByHash(hash)).thenReturn(Optional.of(ShortUrl(hash = hash, target = target)))
 
         repeat(2) {
@@ -57,4 +57,7 @@ class RedirectCacheHitTests {
         assertEquals(target, cache.findTarget(hash).orElseThrow())
         assertEquals(listOf(hash, hash), published.filterIsInstance<ClickLoggedEvent>().map { it.hash })
     }
+
+    private fun controller(service: LinkService) =
+        LinkController(service, service, service, "test-admin-token", PublicShortUrlBuilder("http://localhost:8080"))
 }

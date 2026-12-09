@@ -12,40 +12,33 @@ Accept a target URL, validate it, mint a new base62 code from `short_url_seq`, p
 
 ---
 
-- **Weight:** 0 (seed — not in agreement)
+- **Weight:** 0 (seed)
 - **Event-coupled:** Y
-
----
-
-## Later
-
 - **ADR:** [`docs/adr/0001-modulith-and-hexagon.md`](../adr/0001-modulith-and-hexagon.md), [`docs/adr/0002-atomic-upserts.md`](../adr/0002-atomic-upserts.md), [`docs/adr/0003-sequence-short-codes.md`](../adr/0003-sequence-short-codes.md)
 
-### Acceptance criteria
+## Acceptance criteria
 
 - [x] `POST /api/link` with form `url=` returns **201** and JSON `hash` + location — covered by `LinkFlowTests`
-- [x] Invalid URL → **400** — `LinkFlowTests`
+- [x] Invalid, blank or missing URL → **400** Problem Detail — `LinkFlowTests`
 - [x] Publishes `ShortUrlCreatedEvent` — implied by stats bootstrap in `LinkFlowTests` + `LinkStatsListener`
 - [x] Same URL (also concurrently) mints a distinct code of at least 4 characters — `CreateShortUrlConcurrencyTests`
 
-### Scale evidence
+The product-level load command for this weight-0 seed feature is documented in the [README](../../README.md#run-the-load-test).
 
-- [x] Level 3 — in-process events via `ShortUrlCreatedEvent`
-- [x] `docker compose --profile load run --rm k6` on 2026-10-17: 5 VUs, 30s, 640 iterations, 1280 checks, 0 failed, `http_req_failed` 0%. Exit code 0.
-
-### Qualities (self-assessed)
+## Qualities
 
 | Quality | Assessed | How to test |
 | --- | --- | --- |
 | **Correctness** | **5** | `LinkFlowTests` covers 201, the created event through stats, and invalid URL → 400. |
-| **Scalability** | **2** | k6 through the load balancer: 0 failed checks and 0% HTTP failures. |
+| **Scalability** | **0** | Weight-0 seed feature. |
 | **Engineering** | **1.5** | ADR + `ModularityTests` green; `./gradlew check` green; AI disclosure present. |
 
-**Indicative total:** 5 + 2 + 1.5 = **8.5 / 10**.
+**Indicative total:** 6.5 / 10 (seed, weight 0)
 
-### AI disclosure
+## AI disclosure
 
 - **Tools / skills:** Model selected by Cursor Auto.
 - **Used for:** Adapting the seed feature from 25-26 course code to the 26-27 course code.
 - **Cursor agent (Grok):** sequence-backed base62 codes (`short_url_seq` from `62^3`), one new code per create, Guava removed.
 - **Human-reviewed:** The instructor reviewed the code and verified the correctness of the adaptation.
+- **OpenAI Codex:** Updated the delivery card and checked the shared Gradle and Compose verification paths.

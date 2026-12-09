@@ -33,6 +33,6 @@ MurmurHash of the target yields one code per URL (or three salted candidates). A
 
 ## Evidence (defence)
 
-- [x] `Base62Tests`: `238328` encodes to `1000`
 - [x] `CreateShortUrlConcurrencyTests`: two creates of one URL differ; 16 concurrent creates are 16 codes, each at least 4 characters
-- [x] Same class on Postgres 16 (`CreateShortUrlConcurrencyPostgresTests`), skipped without Docker
+- [x] [Sequence-backed code source](../../src/main/kotlin/es/unizar/urlshortener/links/adapters/persistence/JpaShortCodeSource.kt) and [Base62 encoder](../../src/main/kotlin/es/unizar/urlshortener/links/adapters/persistence/Base62.kt).
+- [x] `./gradlew test --tests '*Base62Tests' --tests '*CreateShortUrlConcurrency*Tests'` verifies the first code and concurrent creation on HSQLDB and PostgreSQL.

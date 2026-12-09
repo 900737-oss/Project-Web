@@ -1,6 +1,8 @@
 package es.unizar.urlshortener.links
 
+import es.unizar.urlshortener.links.application.InvalidUrlException
 import es.unizar.urlshortener.links.application.LinkService
+import es.unizar.urlshortener.links.application.PublishRedirectClick
 import es.unizar.urlshortener.links.application.RedirectCache
 import es.unizar.urlshortener.links.application.ShortCodeSource
 import es.unizar.urlshortener.links.application.ShortUrlStore
@@ -21,6 +23,7 @@ class LinkServiceValidationTests {
         val validator = mock(UrlValidator::class.java)
         val codes = mock(ShortCodeSource::class.java)
         val events = mock(ApplicationEventPublisher::class.java)
+        val redirectClicks = mock(PublishRedirectClick::class.java)
         val service =
             LinkService(
                 store,
@@ -29,11 +32,12 @@ class LinkServiceValidationTests {
                 codes,
                 events,
                 Clock.systemUTC(),
+                redirectClicks,
             )
 
-        val failure = assertThrows(IllegalArgumentException::class.java) { service.create(" \t\n ") }
+        val failure = assertThrows(InvalidUrlException::class.java) { service.create(" \t\n ") }
 
-        assertEquals("url must not be blank", failure.message)
-        verifyNoInteractions(store, cache, validator, codes, events)
+        assertEquals("[] is not a supported URL", failure.message)
+        verifyNoInteractions(store, cache, validator, codes, events, redirectClicks)
     }
 }

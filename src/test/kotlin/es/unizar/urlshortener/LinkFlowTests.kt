@@ -7,10 +7,13 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED
+import org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MvcResult
+import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
@@ -57,19 +60,35 @@ class LinkFlowTests {
     }
 
     @Test
-    fun `invalid url is rejected`() {
-        mockMvc
-            .perform(
-                post("/api/link")
-                    .contentType(APPLICATION_FORM_URLENCODED)
-                    .param("url", "not a url"),
-            ).andExpect(status().isBadRequest)
+    fun `invalid blank and missing urls return problem details`() {
+        val path = "/api/link"
+        listOf("not a url", "   ").forEach { url ->
+            val request = post(path).contentType(APPLICATION_FORM_URLENCODED).param("url", url)
+            assertProblem(mockMvc.perform(request), 400, path)
+        }
+        assertProblem(mockMvc.perform(post(path).contentType(APPLICATION_FORM_URLENCODED)), 400, path)
     }
 
     @Test
     fun `unknown hash is not found`() {
-        mockMvc.perform(get("/missing-hash")).andExpect(status().isNotFound)
-        mockMvc.perform(get("/api/stats/missing-hash")).andExpect(status().isNotFound)
+        listOf("/missing-hash", "/api/stats/missing-hash").forEach { path ->
+            assertProblem(mockMvc.perform(get(path)), 404, path)
+        }
+    }
+
+    private fun assertProblem(
+        response: ResultActions,
+        code: Int,
+        path: String,
+    ) {
+        response
+            .andExpect(status().`is`(code))
+            .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.type").isString)
+            .andExpect(jsonPath("$.title").isString)
+            .andExpect(jsonPath("$.status").value(code))
+            .andExpect(jsonPath("$.detail").isString)
+            .andExpect(jsonPath("$.instance").value(path))
     }
 
     private fun assertPublicUrlMatchesLocation(create: MvcResult) {

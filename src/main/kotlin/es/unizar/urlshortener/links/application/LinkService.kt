@@ -1,6 +1,5 @@
 package es.unizar.urlshortener.links.application
 
-import es.unizar.urlshortener.clicks.ClickLoggedEvent
 import es.unizar.urlshortener.links.LinkPreviewRequestedEvent
 import es.unizar.urlshortener.links.ShortUrlCreatedEvent
 import es.unizar.urlshortener.links.ShortUrlUpdatedEvent
@@ -18,6 +17,7 @@ class LinkService(
     private val codes: ShortCodeSource,
     private val events: ApplicationEventPublisher,
     private val clock: Clock,
+    private val redirectClicks: PublishRedirectClick,
 ) : CreateShortUrl,
     RedirectShortUrl,
     DeactivateShortUrl,
@@ -25,8 +25,7 @@ class LinkService(
     @Transactional
     override fun create(url: String): CreatedShortUrl {
         val trimmed = url.trim()
-        require(trimmed.isNotEmpty()) { "url must not be blank" }
-        if (!validator.isValid(trimmed)) {
+        if (trimmed.isEmpty() || !validator.isValid(trimmed)) {
             throw InvalidUrlException(trimmed)
         }
         val stored = store.insert(ShortUrl(hash = codes.next(), target = trimmed))
@@ -52,7 +51,7 @@ class LinkService(
 
                 shortUrl.target
             }
-        events.publishEvent(ClickLoggedEvent(hash = hash, occurredAt = clock.instant()))
+        redirectClicks.publish(hash, clock.instant())
         return Redirection(target = target)
     }
 

@@ -3,6 +3,7 @@ package es.unizar.urlshortener.links
 import es.unizar.urlshortener.links.adapters.cache.InMemoryRedirectCache
 import es.unizar.urlshortener.links.application.LinkGoneException
 import es.unizar.urlshortener.links.application.LinkService
+import es.unizar.urlshortener.links.application.PublishRedirectClick
 import es.unizar.urlshortener.links.application.ShortCodeSource
 import es.unizar.urlshortener.links.application.ShortUrlStore
 import es.unizar.urlshortener.links.application.UrlValidator
@@ -35,6 +36,7 @@ class LinkServiceExpirationTests {
             ShortCodeSource { hash },
             ApplicationEventPublisher { },
             clock,
+            PublishRedirectClick { _, _ -> },
         )
 
     init {

@@ -1,5 +1,6 @@
 package es.unizar.urlshortener.clicks.adapters.broker
 
+import es.unizar.urlshortener.clicks.ClickIngestionRequestedEvent
 import es.unizar.urlshortener.clicks.ClickLoggedEvent
 import es.unizar.urlshortener.clicks.application.RecordClick
 import org.springframework.amqp.core.Binding
@@ -12,9 +13,6 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
 
-/**
- * Declara el exchange de ClickLoggedEvent y la cola durable del log de clicks
- */
 @Configuration
 @Profile("broker")
 class ClickLoggedBrokerConfiguration {
@@ -39,14 +37,13 @@ class ClickLoggedBrokerConfiguration {
     }
 }
 
-/** Persiste el click cuando ClickLoggedEvent llega por RabbitMQ. */
 @Component
 @Profile("broker")
 class ClickLoggedBrokerListener(
     private val recordClick: RecordClick,
 ) {
     @RabbitListener(queues = [ClickLoggedBrokerConfiguration.QUEUE])
-    fun on(event: ClickLoggedEvent) {
-        recordClick.record(event)
+    fun on(event: ClickIngestionRequestedEvent) {
+        recordClick.record(event.toClickLoggedEvent())
     }
 }

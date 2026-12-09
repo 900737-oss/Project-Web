@@ -1,72 +1,64 @@
-# ADR 0008: Send ClickLoggedEvent through RabbitMQ
+# ADR 0008: Broker-backed click ingestion with ClickIngestionRequestedEvent
 
 - **Status:** Accepted
 - **Date:** 2026-10-21
-- **Deciders:** Team / feature card [0008](../features/0008-async_click_ingestion.md)
+- **Deciders:** Team H / feature card [0008](../features/0008-async_click_ingestion.md)
 
 ## Context
 
-When someone opens a short URL, `links` publishes a `ClickLoggedEvent` (the type belongs to `clicks`). The seed project already saves the click and updates the stats in the background, using `@ApplicationModuleListener` and Modulith’s event registry, so the redirect does not wait for that work. The problem is that this only happens inside the same JVM. It does not reach the other replica, and that is not enough for Level 4 (weight 21) on feature [0008](../features/0008-async_click_ingestion.md).
+The seed handles `ClickLoggedEvent` asynchronously inside a single process. Feature [0008](../features/0008-async_click_ingestion.md) commits to Level 4 (weight 21), which requires a new event type delivered through a broker from one module to another. Redirects must still return 307 during a broker outage, and duplicate delivery must produce a single click.
 
-The default Compose product starts RabbitMQ, and application replicas run with `docker,broker`. Other grown features already use Modulith `@Externalized` with queues that keep messages if a replica is down. If the same click is delivered twice, consumers must ignore the duplicate (`eventId`). If RabbitMQ is down, the user must still get a 307 redirect.
+The original broker implementation externalized the seed event. The 2026-12-08 revision introduces `ClickIngestionRequestedEvent` as the dedicated event for broker-backed redirects. Previously queued messages and pending JDBC publications remain compatible.
 
-## Modules and event
+### Modules and event
 
-| Role                    | Module      | Responsibility                                                                                                                       |
-| ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Publisher               | `links`     | Publishes `ClickLoggedEvent` from `LinkService.redirect` after a successful lookup                                                   |
-| Event owner / click log | `clicks`    | Owns `ClickLoggedEvent`, durable queue `urlshortener.clicks.click-logged` → `RecordClick`, in-process `ClickRecorder` when `!broker` |
-| Stats consumer          | `analytics` | Durable queue `urlshortener.analytics.click-logged` → update `LinkStats`; in-process `InProcessClickLoggedListener` when `!broker`   |
+| Role | Module | Responsibility |
+| --- | --- | --- |
+| Publisher | `links` | Publishes `ClickIngestionRequestedEvent` after a successful redirect lookup in the `broker` profile. The `!broker` path publishes `ClickLoggedEvent`. |
+| Event owner and click log | `clicks` | Owns both event types and records broker messages from `urlshortener.clicks.click-logged`. `ClickRecorder` handles local events. |
+| Stats consumer | `analytics` | Updates `LinkStats` from the `urlshortener.analytics.click-logged` queue. `InProcessClickLoggedListener` handles local events. |
 
-**Event:** existing `clicks.ClickLoggedEvent` (`hash`, `occurredAt`, `eventId`) — not a new type.  
-**Broker:** RabbitMQ topic exchange `urlshortener.click-logged`, routing key `clicks.ClickLoggedEvent` (`@Externalized`).  
-**Libraries:** no new dependency, reuses Spring Modulith event publication + Spring AMQP already in the product stack.
+The new public `clicks.ClickIngestionRequestedEvent` carries `hash`, `occurredAt` and `eventId`. Spring Modulith externalizes it through Spring AMQP to the RabbitMQ exchange `urlshortener.click-logged`. The routing key `clicks.ClickLoggedEvent` is retained for compatibility with existing messages.
 
 ## Decision
 
-1. Keep the current `ClickLoggedEvent` in the `clicks` package (`hash`, `occurredAt`, `eventId`). We do not create a second event just for the broker. Level 4 is about sending this event over RabbitMQ, not renaming it.
-2. Mark `ClickLoggedEvent` with `@Externalized`, same idea as `ShortUrlUpdatedEvent`. Use a topic exchange such as `urlshortener.click-logged` and a routing key like `clicks.ClickLoggedEvent`.
-3. `links` still publishes the event from `LinkService.redirect` during the redirect transaction. With the `broker` profile, Modulith sends it to RabbitMQ after the transaction commits. The HTTP handler does not wait for RabbitMQ. If the broker is down, `GET /{hash}` still returns 307. Incomplete `ClickLoggedEvent` rows stay in the JDBC publication registry; `IncompleteClickLoggedRepublisher` (broker profile) resubmits them on a short fixed delay, and `republish-outstanding-events-on-restart` covers app restarts.
-4. Avoid handling the same click twice by splitting listeners with Spring profiles:
-   - `!broker`: keep the seed listeners inside the process (`ClickRecorder` in `clicks`, `InProcessClickLoggedListener` in `analytics`).
-   - `broker`: turn those off; give each module its own durable queue (`clicks` writes the log, `analytics` updates `LinkStats`) and read messages with `@RabbitListener`.
-5. Keep the idempotency we already have ([ADR 0002](0002-atomic-upserts.md)): the same `eventId` is stored once in the click log and counted once in the stats.
-6. Do not add a new Modulith module. `clicks` owns the event type and the log, `analytics` owns the totals, and `links` keeps publishing. The hexagon rules and `ApplicationModules.verify()` must stay green.
-7. `bootRun` without the `broker` profile keeps the in-process path. The Compose product (`docker compose up`) runs apps with `docker,broker`, so clicks cross replicas through RabbitMQ by default.
-
-## Related tests
-
-| Test / script | What it proves for this ADR |
-| --- | --- |
-| `ClickInProcessIngestionTests` | `!broker`: 307 + stats still work in-process |
-| `ClickUnknownHashTests` | Unknown hash → 404; no click / stats bump |
-| `ClickLoggedBrokerTests` | Durable broker delivery; 307 without waiting for stats; same `eventId` ingested once |
-| `ClickBrokerDowntimeTests` | 307 while Rabbit is down; automatic outbox resubmit restores ingestion |
-| `scripts/test-async-click-ingestion.ps1` | Cross-replica Compose: redirect on `app1`, `totalClicks=1` on `app2` |
-| `ModularityTests` | Module boundaries and hexagonal rules stay green |
+1. Publish exactly one event from `LinkService.redirect` after a successful lookup, while the redirect transaction is open.
+   - With `broker`, enabled on both Compose replicas, `links` creates and publishes a new `ClickIngestionRequestedEvent` with `hash`, `occurredAt` and a generated `eventId`. The event type belongs to the public API of `clicks`.
+   - With `!broker`, used by default in `bootRun`, `links` publishes the seed `ClickLoggedEvent` for `ClickRecorder` and `InProcessClickLoggedListener`.
+2. Spring Modulith externalizes `ClickIngestionRequestedEvent` after commit to the durable topic exchange `urlshortener.click-logged`. The `clicks` module consumes it through `urlshortener.clicks.click-logged` and `analytics` through `urlshortener.analytics.click-logged`. Each `@RabbitListener` receives the new event type and adapts it to a `ClickLoggedEvent` value with the same fields before calling its existing use case.
+3. Keep the routing key `clicks.ClickLoggedEvent` for wire compatibility. Both event types use the same JSON fields and the legacy type retains its externalization metadata. The broker listeners can read older queued messages, and `IncompleteClickLoggedRepublisher` can retry pending JDBC publications of either type. `republish-outstanding-events-on-restart` covers app restarts.
+4. Preserve idempotency using `eventId` in both consumers, as recorded in [ADR 0002](0002-atomic-upserts.md). `clicks` owns the event types and persistent log, `analytics` owns the totals, and `links` publishes from the redirect use case.
 
 ## Consequences
 
-- With the broker profile, a click can be processed by the replica that did not handle the redirect and the message is not lost if that replica was briefly down.
-- If we forget the profile split, both the local listener and RabbitMQ would count the same click twice. Using `@Profile("!broker")` and `@Profile("broker")` is required.
-- Redirect speed does not depend on RabbitMQ being up. Duplicate deliveries are still filtered with `eventId`. Incomplete publishes are retried by `IncompleteClickLoggedRepublisher` when the broker returns.
-- Feature card 0008 points to this ADR. Defence evidence is the broker tests plus the Compose demo (queues, cross-replica script, broker-down recovery).
-- CI keeps the seed tests green and adds `broker`-profile tests (Rabbit via Testcontainers) for the durable path.
+- The redirect can return 307 during a RabbitMQ outage. The JDBC event registry retains failed publications for retry after recovery.
+- Either replica can process a broker message. Independent durable queues let the log and analytics consumers progress at their own pace.
+- RabbitMQ can deliver the same event more than once. Both consumers use the original `eventId` to deduplicate, including across legacy and current messages.
+- The broker event is part of the closed `clicks` module's public API. The existing Modulith and hexagonal tests verify the module boundaries.
 
 ## Alternatives considered
 
-| Option                                                          | Why rejected                                                                                                                   |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Stay with only `@ApplicationModuleListener` in the same process | Does not reach the other app replica, not enough for weight 21 / Level 4 on feature 0008                                       |
-| Create a brand-new event only for the broker                    | Not needed. The feature asks us to send `ClickLoggedEvent` and it already has `eventId`                                        |
-| Use Kafka instead of RabbitMQ                                   | Compose and the other grown features already use RabbitMQ                                                                      |
-| One shared queue for `clicks` and `analytics`                   | If one consumer is slow or stuck, the other waits too. Separate queues per module match what we did for `ShortUrlUpdatedEvent` |
-| Wait for RabbitMQ before returning the redirect                 | Breaks the rule that the broker being down must still leave the 307 in place                                                   |
-| Save the click inside `LinkService.redirect` before answering   | Makes the redirect slower and ties it to DB/stats work, the seed already moved that off the request                            |
+| Option | Why rejected |
+| --- | --- |
+| Keep click ingestion entirely in-process | Level 4 requires broker delivery across modules. |
+| Externalize only `ClickLoggedEvent` | Weight 21 requires a new event type. |
+| Publish both event types for every redirect | Can create two independent deliveries for one click. |
+| Replace the exchange and routing key | Requires a second topology or a migration of previously queued and unpublished messages. |
+| Use one shared queue for both consumers | The click log and analytics each need to receive every event and progress independently. |
+| Wait for RabbitMQ before returning the redirect | A broker outage would delay or prevent the 307 response. |
+| Use Kafka | Compose and the other grown features already use RabbitMQ. |
 
 ## Evidence (defence)
 
-- [x] Code on branch `feature/0008-async-click-ingestion` (`@Externalized` on `ClickLoggedEvent`, broker adapters in `clicks` and `analytics`, `IncompleteClickLoggedRepublisher`).
-- [x] Broker tests: `ClickLoggedBrokerTests` (delivery + idempotent `eventId`), `ClickBrokerDowntimeTests` (307 while down; automatic resubmit restores `totalClicks` without a second redirect).
-- [x] Compose: `docker compose up --build -d --wait` shows durable queues `urlshortener.clicks.click-logged` and `urlshortener.analytics.click-logged` (2 consumers each); `scripts/test-async-click-ingestion.ps1` PASS (hash `1006`); manual broker stop/start recovered hash `100C` to `totalClicks: 1` without replaying the redirect.
-- [x] `./gradlew check` green; `ModularityTests` still passes (no illegal imports between modules).
+- [x] [New event type](../../src/main/kotlin/es/unizar/urlshortener/clicks/ClickIngestionRequestedEvent.kt), [legacy routing](../../src/main/kotlin/es/unizar/urlshortener/clicks/ClickLoggedEvent.kt), [profile-specific publisher](../../src/main/kotlin/es/unizar/urlshortener/links/adapters/config/LinksConfiguration.kt), [click consumer](../../src/main/kotlin/es/unizar/urlshortener/clicks/adapters/broker/ClickLoggedBroker.kt), [analytics consumer](../../src/main/kotlin/es/unizar/urlshortener/analytics/adapters/broker/ClickLoggedBrokerListener.kt) and [republisher](../../src/main/kotlin/es/unizar/urlshortener/clicks/adapters/scheduling/IncompleteClickLoggedRepublisher.kt).
+- [x] [`ClickLoggedBrokerTests`](../../src/test/kotlin/es/unizar/urlshortener/clicks/ClickLoggedBrokerTests.kt) checks that the only click event published by a broker-profile redirect is one `ClickIngestionRequestedEvent`. It also checks redelivery with a shared `eventId` across both event types.
+- [x] `./gradlew test --tests '*ClickLoggedEventTests' --tests '*ClickLoggedBrokerTests' --tests '*ClickBrokerDowntimeTests' --tests '*ModularityTests'` verifies routing, publication of the new event, compatible redelivery, outage recovery and module rules. `pwsh -File scripts/test-async-click-ingestion.ps1` verifies cross-replica delivery in Compose.
+- [x] Module event flow in the `broker` profile.
+
+```mermaid
+flowchart LR
+  links -->|"ClickIngestionRequestedEvent during redirect"| registry["Modulith JDBC event registry"]
+  registry -->|"Externalized after commit"| RabbitMQ
+  RabbitMQ -->|"clicks queue"| clicks
+  RabbitMQ -->|"analytics queue"| analytics
+```

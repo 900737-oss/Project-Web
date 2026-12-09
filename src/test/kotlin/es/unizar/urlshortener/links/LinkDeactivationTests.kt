@@ -40,6 +40,12 @@ class LinkDeactivationTests {
         mockMvc
             .perform(post("/api/link/$hash/deactivate"))
             .andExpect(status().isUnauthorized)
+            .andExpect(content().contentTypeCompatibleWith(APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.type").isString)
+            .andExpect(jsonPath("$.title").isString)
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.detail").isString)
+            .andExpect(jsonPath("$.instance").value("/api/link/$hash/deactivate"))
 
         mockMvc
             .perform(post("/api/link/$hash/deactivate").header("X-Admin-Token", "wrong-token"))

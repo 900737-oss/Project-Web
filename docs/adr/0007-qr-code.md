@@ -24,7 +24,6 @@ The feature has weight 8 and requires Level 2 asynchronous execution. It belongs
 
 5. Use the same `PublicShortUrlBuilder` for creation and QR generation. Its public origin is configured through `urlshortener.public-base-url`, instead of being inferred from the incoming request. All application replicas must use the same public origin. The Docker Compose default is `http://localhost:8080`. Return `Cache-Control: no-store` for QR responses to avoid retaining images after deactivation or expiration. No separate QR image cache is introduced.
 
-
 ## Consequences
 
 - QR generation remains inside `links`, without introducing a new module, event or broker dependency.
@@ -35,8 +34,29 @@ The feature has weight 8 and requires Level 2 asynchronous execution. It belongs
 - Both replicas must use the same public URL origin.
 - PNG generation is buffered because the selected image has a fixed, small size. Streaming can be considered for larger images.
 
+## Alternatives considered
 
-## Related tests
+| Option | Why rejected |
+| --- | --- |
+| Reuse `RedirectShortUrl` to check the hash | Publishes `ClickLoggedEvent`, incorrectly recording a QR request as a click. |
+| Generate QR synchronously | Does not demonstrate the required Level 2 asynchronous execution. |
+| Use an unbounded executor or `CallerRunsPolicy` | Does not provide bounded resource usage and can execute generation on the servlet thread when saturated. |
+| Cache expiring links without expiration information | Can serve a link after its expiration instant. Excluding expiring links from the redirect cache keeps the existing cache representation unchanged. |
+
+## Evidence (defence)
+
+- [x] [PNG endpoint](../../src/main/kotlin/es/unizar/urlshortener/links/adapters/web/QrCodeController.kt), [ZXing renderer](../../src/main/kotlin/es/unizar/urlshortener/links/adapters/qr/ZxingQrRenderer.kt) and [bounded executor](../../src/main/kotlin/es/unizar/urlshortener/links/adapters/qr/QrExecutorConfiguration.kt).
+- [x] `./gradlew test --tests '*QrCode*Tests' --tests '*LinkServiceExpirationTests'` checks negotiation, asynchronous execution, errors, expiration and PNG decoding.
+
+### Feature branch evidence (2026-12-05)
+
+- [x] Implementation on branch `feature/0007-qr-code`: dedicated QR endpoint, ZXing adapter, bounded asynchronous executor, expiration checks and shared public URL builder.
+- [x] The three downloaded PNG images were decoded using the project's ZXing verifier and all contained `http://localhost:8080/1000`.
+- [x] The public short URL resolved through the host endpoint with HTTP 307 and the original target in `Location`.
+- [x] PostgreSQL click count remained unchanged after requesting the three QR representations.
+- [x] Final `./gradlew.bat check bootJar` and GitHub Actions CI run for the delivered commit.
+
+### Related tests
 
 | Test / script | What it proves |
 | --- | --- |
@@ -47,25 +67,5 @@ The feature has weight 8 and requires Level 2 asynchronous execution. It belongs
 | `QrCodeEncodingFailureTests` | Encoding failure is mapped to HTTP 500. |
 | `QrCodeExpirationTests` | Expired and deactivated links are rejected. |
 | `QrCodeRendererTests` | ZXing generates decodable PNG images. |
-| `scripts/test-qr-replicas.ps1` | Compose acceptance across app1, app2 and nginx, including PNG decoding and public redirect. |
+| `scripts/test-qr-replicas.ps1` | PNG decoding and public redirect through app1, app2 and nginx. |
 | `ModularityTests` | Module boundaries and hexagonal architecture remain valid. |
-
-
-## Alternatives considered
-
-| Option | Why rejected |
-| --- | --- |
-| Reuse `RedirectShortUrl` to check the hash | Publishes `ClickLoggedEvent`, incorrectly recording a QR request as a click. |
-| Generate QR synchronously | Does not demonstrate the required Level 2 asynchronous execution. |
-| Use an unbounded executor or `CallerRunsPolicy` | Does not provide bounded resource usage and can execute generation on the servlet thread when saturated. |
-| Cache expiring links without expiration information | Can serve a link after its expiration instant. Excluding expiring links from the redirect cache keeps the existing cache representation unchanged. |
-
-
-## Evidence (defence)
-
-- [x] Implementation on branch `feature/0007-qr-code`: dedicated QR endpoint, ZXing adapter, bounded asynchronous executor, expiration checks and shared public URL builder.
-- [x] Compose acceptance on 2026-12-05: `pwsh -File scripts/test-qr-replicas.ps1` passed with app1, app2 and nginx.
-- [x] The three downloaded PNG images were decoded using the project's ZXing verifier and all contained `http://localhost:8080/1000`.
-- [x] The public short URL resolved through the host endpoint with HTTP 307 and the original target in `Location`.
-- [x] PostgreSQL click count remained unchanged after requesting the three QR representations.
-- [x] Final `./gradlew.bat check bootJar` and GitHub Actions CI run for the delivered commit.

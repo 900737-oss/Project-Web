@@ -1,6 +1,8 @@
 package es.unizar.urlshortener.links.adapters.web
 
 import jakarta.servlet.http.HttpServletRequest
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
@@ -11,6 +13,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import java.net.URI
 
 @RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 class HttpNegotiationAdvice {
     @ExceptionHandler(HttpMediaTypeNotAcceptableException::class)
     fun notAcceptable(request: HttpServletRequest): ResponseEntity<ProblemDetail> {

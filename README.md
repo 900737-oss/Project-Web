@@ -1,189 +1,67 @@
-# urlshortener (IW 2627 seed)
+# URL Shortener
 
-**This** repo is the URL Shortener product seed for 2627 group projects.
+Group H's URL shortener includes the three seed features and five [grown features](docs/features/README.md). The graded product runs one Spring Boot application image on two replicas behind nginx, with shared PostgreSQL, Redis and RabbitMQ.
 
-## Product (minimum expected)
+## Start the product
 
-**Graded deliverable:** Boot jar(s) **plus** this Compose stack (Postgres + 2 app replicas + LB) — not “jar on localhost only.”
+With Docker running, start the stack from the repository root. Stop any local `bootRun` process first because both use port 8080.
 
-Day-to-day coding uses `./gradlew bootRun` (in-memory HSQLDB). Demo and grading use Compose:
+```sh
+docker compose up --build -d --wait
+docker compose ps
+```
 
-| Layer                                                       | Command                                                                                                                                                                                                                                |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Product (Postgres + Redis + RabbitMQ + 2 app replicas + LB) | `docker compose up --build` → LB `http://localhost:8080`                                                                                                                                                                               |
-| Load (same project)                                         | `docker compose --profile load run --rm k6` or host `BASE_URL=http://localhost:8080 k6 run scripts/load.k6.js`                                                                                                                         |
-| Async click ingestion (0008)                                | With Compose up: `powershell -File .\scripts\test-async-click-ingestion.ps1` (redirect on `app1`, stats on `app2`)                                                                                                                     |
-| Broker integration tests                                    | `./gradlew test --tests es.unizar.urlshortener.preview.LinkPreviewBrokerTests` · `./gradlew test --tests es.unizar.urlshortener.clicks.ClickLoggedBrokerTests --tests es.unizar.urlshortener.clicks.ClickBrokerDowntimeTests` (Docker) |
-| All quality gates                                           | `./gradlew check`                                                                                                                                                                                                                      |
+The load balancer is at `http://localhost:8080`. Both application replicas use the Spring profiles `docker,broker`. Set `URLSHORTENER_PUBLIC_BASE_URL` before starting Compose if you use a different public origin. To run locally with in-memory HSQLDB and in-process click handling, use `./gradlew bootRun`.
 
-## Provided vs grown
+## Run tests and build the jar
 
-**Provided (seed, weight 0):** 
+The Gradle wrapper requires JDK 25. On Windows PowerShell, use `.\gradlew.bat` in place of `./gradlew`. Leave Docker running for the PostgreSQL, RabbitMQ and Redis integration tests.
 
-- Modulith application modules: `links`, `clicks`, `analytics`, and the grown `preview` module.
-- Seed feature cards (implemented):
-  - [`0001-create-short-url`](docs/features/0001-create-short-url.md) — `POST /api/link`
-  - [`0002-redirect-and-click-log`](docs/features/0002-redirect-and-click-log.md) — `GET /{hash}` + permanent click log
-  - [`0003-link-stats`](docs/features/0003-link-stats.md) — `GET /api/stats/{hash}`
-- Per-module hexagon with **jMolecules** stereotypes and ArchUnit guards.
-- Compose product stack.
-- ADRs under `docs/adr/`.
-- `AGENTS.md`.
+```sh
+./gradlew test
+./gradlew check bootJar
+```
 
-**Grown (students):**
+`check` runs ktlint, detekt, the test suite, and the 60% JaCoCo line coverage gate. `ModularityTests` verifies closed module boundaries and the jMolecules `SEMI_STRICT` hexagon. The jar is `build/libs/urlshortener.jar`. Find the aggregate report at `build/reports/jacoco/test/html/index.html` and the per-module reports under `build/reports/jacoco/`.
 
-- New feature cards from [`0004-…`](docs/features/README.md). Weights **5 · 8 · 13 · 21** (ExpectedLevel 1–4). **Σ = 84**. **≥ 4** grown features (one per member). **≥ 2** event-coupled. Seed cards weigh 0 and are ignored in those counts.
-- **Event-coupled Y** means the feature publishes or consumes a domain event. Reaching Level 3 (weight **13**) or Level 4 (weight **21**) needs a **new** event type. Reusing `ShortUrlCreatedEvent` or `ClickLoggedEvent` does not reach those levels. A card may still say **N**; that delivery scores as Level 2.
-- Code in owner modules (`links` / `clicks` / `analytics` or a new module) — keep hexagon + `ApplicationModules.verify()` green.
-- Weight **21** (Level 4) needs an external broker and a new event consumed by another module. The default Compose stack starts RabbitMQ and both application replicas with the broker profile enabled.
-- ADRs under [`docs/adr/`](docs/adr/README.md) when a choice locks a module, the broker, or a library ([`0000-TEMPLATE.md`](docs/adr/0000-TEMPLATE.md); seed [`0001`](docs/adr/0001-modulith-and-hexagon.md)).
-- Technologies beyond baseline HTTP, in distinct grown features: Call-Return, Event-Based, and Data Flow. Modulith events and the broker count toward architecture, not this slice. Web UI is not graded.
-- Defence packet: filled feature cards, ADR log, and a live Compose demo (create, redirect, stats).
-- Personal names, ownership, and the integration owner are in `TEAM.md` (see `TEAM.md.example`). That file is git-ignored and must not be committed, but must be included in the zip.
+The 2026-12-08 delivery check passed all 185 tests with Docker, including both modularity checks. JaCoCo recorded 1,104 of 1,130 lines covered (97.70%).
 
-## Run / test / load (quick)
+With the Compose stack running, these PowerShell scripts exercise the grown features:
 
-```bash
-# Start (local, no Docker — in-process clicks; no Rabbit)
-./gradlew bootRun
+```powershell
+pwsh -File scripts/test-preview-replicas.ps1
+pwsh -File scripts/test-csv-replicas.ps1
+pwsh -File scripts/test-redirect-cache.ps1
+pwsh -File scripts/test-qr-replicas.ps1
+pwsh -File scripts/test-async-click-ingestion.ps1
+```
 
-# Start (graded product — Postgres + Redis + RabbitMQ + app1/app2 + nginx)
-docker compose up --build -d --wait    # → http://localhost:8080
+The redirect-cache script temporarily stops RabbitMQ and restores it afterwards. Run it separately from the other Compose checks and the load test.
 
-# Tests
-./gradlew check                        # ktlint + detekt + test + JaCoCo
-./gradlew test --tests es.unizar.urlshortener.clicks.ClickLoggedBrokerTests \
-  --tests es.unizar.urlshortener.clicks.ClickBrokerDowntimeTests   # 0008 broker path (needs Docker)
+## Run the load test
 
-# Feature 0008 product check (Compose already up)
-powershell -File .\scripts\test-async-click-ingestion.ps1
+With the Compose stack running:
 
-
-# Feature 0007 QR tests
-.\gradlew.bat test --tests "es.unizar.urlshortener.links.QrCode*Tests"
-
-# Feature 0007 Compose acceptance (Compose must already be running)
-pwsh -File .\scripts\test-qr-replicas.ps1
-
-
-# Load
+```sh
 docker compose --profile load run --rm k6
-# or from the host:
-BASE_URL=http://localhost:8080 k6 run scripts/load.k6.js
 ```
 
-## Local dev (no Docker)
+The default run uses 5 virtual users for 30 seconds. It checks creation (201, with a hash) and redirection (307) through nginx. k6 reports throughput, latency and failed checks, and exits nonzero if any check fails. For host k6, run `k6 run scripts/load.k6.js` against the default URL or set `BASE_URL` for another origin.
 
-```bash
-./gradlew bootRun         # HSQLDB in-memory
-./gradlew test            # Modulith verify + hexagonal ArchUnit + flow test
-./gradlew check           # All gates: ktlint + detekt + test + JaCoCo (60%)
-./gradlew ktlintFormat    # Auto-fix style issues
+On 2026-12-08, the default run against both Compose replicas completed 1,911 checks with zero failures and 1,274 requests with zero HTTP errors. Throughput was 42.19 requests per second and p95 request latency was 32.14 ms.
+
+## Demo and defence
+
+Using HTTPie, create a short link, request the redirect, and query statistics. Copy the hash returned by the first request. Repeat the stats request until `totalClicks` is `1`. The click is processed asynchronously.
+
+```text
+http --form POST http://localhost:8080/api/link url=https://example.com
+http GET http://localhost:8080/<hash>
+http GET http://localhost:8080/api/stats/<hash>
 ```
 
-## Quality gates (CI enforced)
+- [Feature cards and evidence](docs/features/README.md)
+- [Architecture decisions and evidence](docs/adr/README.md)
+- [Presentation and demo notes](docs/PRESENTATION.md)
 
-| Gate | Tool | Threshold |
-| --- | --- | --- |
-| Code style | ktlint | Zero violations |
-| Static analysis | detekt | Zero issues (see `config/detekt.yml`) |
-| Coverage | JaCoCo | ≥60% line coverage (whole project). Per-module HTML: `build/reports/jacoco/<module>/html/index.html` for `links`, `clicks`, `analytics` |
-| Architecture | Modulith + jMolecules | `verify()` + `ensureHexagonal(SEMI_STRICT)` |
-
-## Architecture
-
-Modulith modules are the **bounded contexts**. Inside each module, use a small hexagon:
-
-| Layer | Role |
-| --- | --- |
-| base package | Public API (events other modules may import) |
-| `domain` (where present) | Framework-free model (`@Application`). Only `links` has one |
-| `application` | Use cases + `@PrimaryPort` / `@SecondaryPort` |
-| `adapters.*` | `@PrimaryAdapter` / `@SecondaryAdapter` (web, JPA, events, tech) |
-
-`ApplicationModules.verify()` enforces closed-module rules and jMolecules hexagon (`ensureHexagonal(SEMI_STRICT)`). Do not reach into another module’s internals.
-
-### Decisions (required for grown work)
-
-Decide explicitly; do not inherit the seed silently when you change structure or stack.
-
-| Decision | Seed default | If you change it |
-| --- | --- | --- |
-| Module boundaries | `links` / `clicks` / `analytics` | New ADR + keep `verify()` green |
-| Hexagon enforcement | jMolecules stereotypes + `ensureHexagonal(SEMI_STRICT)` in `ModularityTests` | ADR (e.g. drop jMolecules, or move to `STRICT`) |
-| Cross-module API | Events in module base packages | ADR (named interfaces / allowedDependencies) |
-| Async across replicas | In-process only | ADR for Level-4 broker path |
-
-Defence packet: list ADRs + the command/test that proves each decision.
-
-## Events
-
-- `links.ShortUrlCreatedEvent` (published by `links`) → `analytics` creates zeroed `LinkStats`; `preview` stores a pending preview
-- `links.LinkPreviewRequestedEvent` (published by `links`, externalized through RabbitMQ) → `preview` fetches and stores Open Graph metadata
-- `clicks.ClickLoggedEvent` (type in `clicks`; published by `links` on redirect) → `clicks` appends a log row; `analytics` increments `LinkStats`. With the Compose `broker` profile this event is **externalized** through RabbitMQ ([ADR 0008](docs/adr/0008-click-logged-broker.md); feature [0008](docs/features/0008-async_click_ingestion.md))
-
-In-process events do **not** cross replicas. The Compose product includes RabbitMQ so preview, link-update, and click-logged events can be delivered across replicas.
-
-```mermaid
-flowchart LR
-  subgraph links [links module]
-    LC[LinkController] --> LS[LinkService]
-    LS -->|publish| SUC((ShortUrlCreatedEvent))
-  end
-  subgraph clicks [clicks module]
-    CL((ClickLoggedEvent)) --> CR[ClickRecorder]
-  end
-  subgraph analytics [analytics module]
-    SUC --> LSL[LinkStatsListener]
-    CL --> LSL
-  end
-  subgraph preview [preview module]
-    SUC --> SPL[ShortUrlCreatedListener]
-    LPR((LinkPreviewRequestedEvent)) --> LRC[LinkPreviewRequestedConsumer]
-  end
-  LS -->|publish| LPR
-  LS -->|publish| CL
-  LPR -->|RabbitMQ| LRC
-```
-
-## First 30 minutes
-
-```bash
-# 1. Clone your private repo (fork / copy from this seed)
-git clone https://github.com/UNIZAR-30246-WebEngineering/<your-repo>.git
-cd <your-repo>
-
-# 2. Check the build passes (ktlint + detekt + test + JaCoCo)
-./gradlew check          # all quality gates must be green before you start
-
-# 3. Run locally (HSQLDB in-memory)
-./gradlew bootRun        # → http://localhost:8080
-
-# 4. Try the three seed endpoints (create takes form or multipart `url`, not JSON)
-http POST localhost:8080/api/link url=https://example.com
-http GET  localhost:8080/<hash>    --follow
-http GET  localhost:8080/api/stats/<hash>
-
-# 5. Stop bootRun (same port), then bring up the product stack
-docker compose up --build   # Postgres + Redis + RabbitMQ + 2 replicas + LB → http://localhost:8080
-```
-
-Once the stack is up and you can create, redirect, and fetch stats, you are ready to fill your agreement.
-
-## Project Agreement (October 2)
-
-Full rules: [Group Project](https://moodle.unizar.es/add/course/section.php?id=1702745). Catalogue: [Feature Catalogue](https://moodle.unizar.es/add/mod/resource/view.php?id=12167300). Keep the repository **private**.
-
-| Weight | ExpectedLevel | Required approach |
-| --- | --- | --- |
-| **5** | 1 | Synchronous Spring MVC |
-| **8** | 2 | Async threads, coroutines, or `@Async` |
-| **13** | 3 | In-process Modulith events (`@ApplicationModuleListener`). A **new** event type is required to reach this level; the card may still say N |
-| **21** | 4 | External broker. A **new** event type must be published by one module and consumed by another; the default Compose stack starts RabbitMQ |
-
-1. **Feature cards**: copy [`docs/features/0000-TEMPLATE.md`](docs/features/0000-TEMPLATE.md) → `0004-….md`. Paste the catalogue entry into `## Decision` and choose a weight. Leave `## Later` empty. No personal names.
-2. **Cover sheet**: fill [`AGREEMENT.md`](AGREEMENT.md) — grown feature rows (owner module, weight, event-coupled) and budget totals (Σ = 84, grown ≥ 4, event-coupled ≥ 2). No personal names.
-3. **TEAM.md**: copy `TEAM.md.example` → `TEAM.md`. Personal names, UNIZAR emails, git identity, owned features, and the integration owner. Do not commit it.
-4. **Submit**: upload a zip of the working directory via Moodle by **2 October** (the zip includes `TEAM.md`).
-
-Fill `## Later` after the agreement, when a choice locks an ADR. By **23 October** (proof of concept): one grown event end to end, and `docker compose up` starts cleanly. By **27 November** (prototype): one grown feature at Level 3 or higher (weight ≥ 13), its acceptance criteria, and CI green. By the defence (**17–18 December**): qualities self-assessment and AI disclosure.
+Include the completed, git-ignored `TEAM.md` in the Moodle ZIP. It contains team ownership and the integration owner.

@@ -24,7 +24,7 @@ Spring Modulith delivers at least once: its completion interceptor (`HIGHEST_PRE
    - `analytics`: `processed_click_event(event_id PK)`; `incrementClicks` checks the id, inserts it, then upserts.
    - `clicks`: unique `click.event_id`; `RecordClickService` checks the id, then saves.
    - Copies racing past the check fail on the key; their whole transaction (increment or log row) rolls back.
-8. `processed_click_event` is pruned: `ProcessedClickEventPruner` (`analytics.adapters.scheduling`, `@Scheduled`) calls the `PruneProcessedClickEvents` port, which runs a JPQL `delete … where processedAt < now - retention`. Settings: `urlshortener.analytics.processed-click-retention` (default `7d`) and `…processed-click-prune-cron` (default 03:00 daily). The job runs on every replica; the delete is idempotent.
+8. `processed_click_event` is pruned: `ProcessedClickEventPruner` (`analytics.adapters.scheduling`, `@Scheduled`) calls the `PruneProcessedClickEvents` port, which runs a JPQL `delete … where processedAt < now - retention`. Settings: `urlshortener.analytics.processed-click-retention` (default `7d`) and `urlshortener.analytics.processed-click-prune-cron` (default 03:00 daily). The job runs on every replica; the delete is idempotent.
 9. **Exception to the `analytics` ownership rule** ("one `LinkStats` row per hash; no raw click rows"): `processed_click_event` holds only event ids and timestamps, for deduplication. It is not a click log (no hash). The only read is `incrementClicks`'s `existsById` check; no API returns the rows. It is kept only for the retention window. `clicks` stays the only permanent click log.
 
 ## Consequences
@@ -60,3 +60,5 @@ Spring Modulith delivers at least once: its completion interceptor (`HIGHEST_PRE
 - [x] Same cases on Postgres 16 (Testcontainers): `*PostgresTests` rerun the cases above and are skipped when Docker is unavailable. They do not capture SQL. Hibernate renders the hash upserts as `insert … on conflict(hash) do update …`. The processed-id write is a plain `insert`, not `on conflict`.
 - [x] Completion ordering read from `spring-modulith-events-core` 2.0.7 `CompletionRegisteringAdvisor`
 - [x] `./gradlew check` green (ktlint + detekt + test + JaCoCo)
+- [x] [HQL upserts](../../src/main/kotlin/es/unizar/urlshortener/analytics/adapters/persistence/JpaLinkStatsRepository.kt), [analytics deduplication](../../src/main/kotlin/es/unizar/urlshortener/analytics/application/LinkStatsService.kt), [click deduplication](../../src/main/kotlin/es/unizar/urlshortener/clicks/application/RecordClickService.kt) and [retention job](../../src/main/kotlin/es/unizar/urlshortener/analytics/adapters/scheduling/ProcessedClickEventPruner.kt).
+- [x] `./gradlew test --tests '*LinkStatsConcurrency*Tests' --tests '*RecordClickIdempotency*Tests' --tests '*ProcessedClickEventPrune*Tests'` verifies concurrent increments, redelivery and retention on HSQLDB and PostgreSQL.

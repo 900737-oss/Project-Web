@@ -13,12 +13,12 @@
 ./gradlew test --tests '*PostgresTests'  # Concurrency cases on Postgres via Testcontainers (needs Docker; skipped without it)
 ./gradlew ktlintFormat         # Auto-fix style issues
 ./gradlew bootJar
-docker compose up --build      # Graded product: Postgres + app1 + app2 + nginx LB on :8080
+docker compose up --build      # Graded product: Postgres + Redis + RabbitMQ + app1 + app2 + nginx on :8080
 docker compose logs -f app1 app2 rabbit
 docker compose --profile load run --rm k6
 # or from host:
 BASE_URL=http://localhost:8080 k6 run scripts/load.k6.js
-./scripts/scale-baseline.sh
+bash scripts/scale-baseline.sh
 ```
 
 ## Module map (provided)
@@ -29,36 +29,39 @@ Each package below is a **Modulith application module**. Own your feature in one
 
 | Module      | Own                                                                                 | Do not                       |
 |-------------|-------------------------------------------------------------------------------------|------------------------------|
-| `links`     | Create/store/redirect short URLs (`ShortUrl`, `CreateShortUrl`, `RedirectShortUrl`) | Click history or `LinkStats` |
-| `clicks`    | Append-only click log (`Click`); type `ClickLoggedEvent` lives here                  | Totals / `/api/stats`; publishing the click event |
-| `analytics` | Per-hash counters (`LinkStats`, `UpdateLinkStats`, `GetLinkStats`)                  | Raw click rows               |
+| `links`     | Create, redirect and deactivate short URLs, redirect cache, CSV import and QR rendering | Click history or `LinkStats` |
+| `clicks`    | Append-only click log and the `ClickLoggedEvent` and `ClickIngestionRequestedEvent` types | Totals / `/api/stats`; publishing click events |
+| `analytics` | Per-hash counters (`LinkStats`, `UpdateLinkStats`, `GetLinkStats`) and CSV upload summaries | Raw click rows |
 | `preview`   | Open Graph previews and asynchronous fetching                                      | Link records or other modules' persistence |
 
 ### HTTP API
 
 | Module      | Endpoints                       |
 |-------------|---------------------------------|
-| `links`     | `POST /api/link` (form or multipart `url`, not JSON), `GET /{hash}` |
+| `links`     | `POST /api/link` (form or multipart `url`), `GET /{hash}`, `POST /api/link/{hash}/deactivate`, `POST /api/link/csv`, `GET /api/link/{hash}/qr` |
 | `analytics` | `GET /api/stats/{hash}`         |
 | `clicks`    | —           |
+| `preview`   | `GET /api/preview/{hash}` |
 
 ### Events
 
 | Event | Type package | Publisher | When | Payload |
 | --- | --- | --- | --- | --- |
 | `ShortUrlCreatedEvent` | `links` | `links` (`LinkService.create`) | After a short URL is persisted | `hash`, `target`, `createdAt` |
-| `ClickLoggedEvent` | `clicks` | `links` (`LinkService.redirect`) | After a successful redirect lookup | `hash`, `occurredAt`, `eventId` (consumers ignore repeats; [ADR 0002](docs/adr/0002-atomic-upserts.md)); with `--profile broker`, Modulith externalizes it to RabbitMQ ([ADR 0008](docs/adr/0008-click-logged-broker.md)) |
+| `ClickLoggedEvent` | `clicks` | `links` (`LinkService.redirect`) | After a successful redirect lookup outside the Spring `broker` profile | `hash`, `occurredAt`, `eventId` |
+| `ClickIngestionRequestedEvent` | `clicks` | `links` (`LinkService.redirect`) | After a successful redirect lookup with the Spring `broker` profile | `hash`, `occurredAt`, `eventId` (deduplicated via [ADR 0002](docs/adr/0002-atomic-upserts.md); externalization and wire compatibility in [ADR 0008](docs/adr/0008-click-logged-broker.md)) |
 | `ShortUrlUpdatedEvent` | `links` | `links` (`LinkService.deactivate`) | After a short URL is deactivated | `hash`, `active`, `updatedAt` ([ADR 0006](docs/adr/0006-redis-redirect-cache.md)) |
 | `LinkPreviewRequestedEvent` | `links` | `links` (`LinkService.create`) | After a short URL is stored | `hash`, `target`, `eventId` ([ADR 0004](docs/adr/0004-link-preview-broker.md)) |
+| `CsvUploadCompletedEvent` | `links` | `links` (`CsvUploadCompletionEventPublisher`) | After processing a valid CSV upload | `uploadId`, `total`, `created`, `rejected`, `occurredAt` ([ADR 0005](docs/adr/0005-csv-upload.md)) |
 
 | Module | Publishes | Consumes |
 | --- | --- | --- |
-| `links` | `ShortUrlCreatedEvent`, `ClickLoggedEvent`, `ShortUrlUpdatedEvent`, `LinkPreviewRequestedEvent` | `ShortUrlUpdatedEvent` for redirect-cache invalidation |
-| `clicks` | — | `ClickLoggedEvent` in-process via `ClickRecorder` (`!broker`); via RabbitMQ queue `urlshortener.clicks.click-logged` (`broker`) |
-| `analytics` | — | `ShortUrlCreatedEvent` in-process; `ClickLoggedEvent` in-process via `InProcessClickLoggedListener` (`!broker`) or RabbitMQ queue `urlshortener.analytics.click-logged` (`broker`); `ShortUrlUpdatedEvent` in-process or via RabbitMQ |
+| `links` | `ShortUrlCreatedEvent`, `ClickLoggedEvent`, `ClickIngestionRequestedEvent`, `ShortUrlUpdatedEvent`, `LinkPreviewRequestedEvent`, `CsvUploadCompletedEvent` | `ShortUrlUpdatedEvent` for redirect-cache invalidation |
+| `clicks` | — | `ClickLoggedEvent` in-process (`!broker`); `ClickIngestionRequestedEvent` via `urlshortener.clicks.click-logged` (`broker`) |
+| `analytics` | — | `ShortUrlCreatedEvent` and `CsvUploadCompletedEvent` in-process; `ClickLoggedEvent` in-process (`!broker`) or `ClickIngestionRequestedEvent` via `urlshortener.analytics.click-logged` (`broker`); `ShortUrlUpdatedEvent` in-process or via RabbitMQ |
 | `preview` | — | `ShortUrlCreatedEvent` in-process; `LinkPreviewRequestedEvent` via RabbitMQ |
 
-**Do not confuse:** `clicks` = permanent log (many rows per hash); `analytics` = one `LinkStats` row per hash. Sole exception: `analytics` keeps processed `ClickLoggedEvent` ids (no hash) for deduplication, pruned after `urlshortener.analytics.processed-click-retention` ([ADR 0002](docs/adr/0002-atomic-upserts.md)). Growing a feature? Put it in the module that owns that data, or add a new module + ADR.
+`clicks` owns the permanent click log. `analytics` owns one `LinkStats` row per hash, CSV upload summaries and the IDs it retains for click deduplication. The processed IDs contain no hash and are pruned after `urlshortener.analytics.processed-click-retention` ([ADR 0002](docs/adr/0002-atomic-upserts.md)). Place a feature in the module that owns its data, or record the new module in an ADR.
 
 Each Modulith module is a **closed** application module with an internal hexagon:
 
@@ -74,7 +77,7 @@ Grown changes that affect modules, hexagon enforcement, events, or specialised t
 
 ## Grown (students)
 
-Technologies beyond baseline HTTP (Call-Return, Event-Based, Data Flow), each in a distinct grown feature. Web UI is not graded. The default Compose stack starts RabbitMQ; [0004](docs/features/0004-link_preview_open_graph.md) externalizes `LinkPreviewRequestedEvent`, consumed by `preview`; [0008](docs/features/0008-async_click_ingestion.md) externalizes `ClickLoggedEvent`, consumed by `clicks` and `analytics`. **Feature cards** under [`docs/features/`](docs/features/README.md). Defence packet: filled feature cards, ADR log, and a live Compose demo.
+The technology rubric scores Call-Return, Event-Based and Data Flow in distinct grown features. Web UI is not graded. The [feature index](docs/features/README.md) records the agreed weights and architecture levels. The defence packet consists of feature cards, the ADR log and a live Compose demo.
 
 ## Engineering quality ticks
 
