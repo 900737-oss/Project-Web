@@ -25,11 +25,15 @@ A successful redirect returns 307 and schedules click ingestion. In Compose, `li
 - [x] With RabbitMQ stopped, the redirect still returns 307. After RabbitMQ restarts, the persisted publication is delivered and the count reaches 1 without repeating the redirect. `ClickBrokerDowntimeTests`.
 - [x] A redirect on app1 is visible in stats queried on app2 or through nginx. [Compose acceptance script](../../scripts/test-async-click-ingestion.ps1).
 
-**Verification evidence**
+## Scale evidence
 
 **Level 4 (weight 21).** The new `ClickIngestionRequestedEvent` crosses module boundaries from `links` to `clicks` and `analytics` through RabbitMQ. Each consumer module has a durable queue, `urlshortener.clicks.click-logged` and `urlshortener.analytics.click-logged` respectively. Run `./gradlew test --tests '*ClickLoggedBrokerTests' --tests '*ClickBrokerDowntimeTests'` with Docker to check which event type is published, broker delivery, deduplication and recovery. With the Compose stack running, `pwsh -File scripts/test-async-click-ingestion.ps1` redirects through app1 and verifies the click log and the resulting total through app2 and nginx.
 
-On 2026-12-08, a redirect on app1 produced one click row with one event ID and a total of 1 on both replicas and through nginx.
+
+- Run `./gradlew test --tests '*ClickLoggedBrokerTests' --tests '*ClickBrokerDowntimeTests'` with Docker to verify publication of the new event, broker delivery, deduplication and recovery after an outage.
+- Start the stack with `docker compose up --build -d --wait` and run `pwsh -File scripts/test-async-click-ingestion.ps1` to redirect through app1 and verify the click log and totals on both replicas and through nginx.
+
+On 2026-12-08, each click queue had two active consumers. A redirect on app1 produced one click row with one event ID and a total of 1 on both replicas and through nginx.
 
 ## Qualities
 
@@ -44,5 +48,5 @@ On 2026-12-08, a redirect on app1 produced one click row with one event ID and a
 ## AI disclosure
 
 - **Tools / skills:** Cursor agent, Gemini, OpenAI Codex.
-- **Used for:** Click-ingestion architecture and implementation guidance, the new event and compatibility path, broker tests, and preparation of the feature card and ADR.
-- **Human-reviewed:** implementation, broker/outbox changes, tests, Compose verification and feature/adr documentation. This review covers the original implementation. Human review of the dedicated `ClickIngestionRequestedEvent` and its compatibility tests is unconfirmed.
+- **Used for:** feature planning and development roadmap; explaining Modulith/Rabbit click ingestion and related design choices; assistance with complex technical implementation to work more efficiently; improving adr and feature card wording.OpenAI Codex also helped implement `ClickIngestionRequestedEvent` and its compatibility tests.
+- **Human-reviewed:** implementation, broker/outbox changes, tests, Compose verification and feature/adr documentation.

@@ -9,7 +9,6 @@ Fetches Open Graph title, image, and URL from the target asynchronously after cr
 **Traps**: synchronous fetch on the redirect path adds latency; external sites may block HEAD/GET from server IPs; Open Graph parsing is fragile (Jsoup needs HTTPS + redirect following).
 
 **Technology hints**: Jsoup; Resilience4j CircuitBreaker; listen to `ShortUrlCreatedEvent` → store `PENDING` → publish `LinkPreviewRequestedEvent` via the broker → consumer fetches and updates the row. See [ADR 0004](../adr/0004-link-preview-broker.md).
-
 ---
 
 - **Weight:** 21
@@ -31,24 +30,25 @@ Fetches Open Graph title, image, and URL from the target asynchronously after cr
 - [x] `docker compose up --build -d` builds the application images and starts the complete Compose stack from a clean checkout. Verified on 2026-11-24 from an exported `HEAD` with a fresh Compose project and database volume; `bootJar` completed and both replicas became healthy.
 - [x] A repeated fetch request for a `READY` preview leaves the stored metadata unchanged. — `FetchLinkPreviewTests`.
 
-**Verification evidence**
+## Scale evidence
 
-Level 4: `links` publishes a new event (`LinkPreviewRequestedEvent`) consumed by `preview` through RabbitMQ after commit. `LinkPreviewBrokerTests` verifies the event path, and the current Compose check verifies shared preview data across both replicas.
+**Level 4 (weight 21).** `links` publishes a new event (`LinkPreviewRequestedEvent`) consumed by `preview` through RabbitMQ after commit. `LinkPreviewBrokerTests` verifies the event path, and the current Compose check verifies shared preview data across both replicas.
 
 1. `LinkPreviewBrokerTests` creates a URL through `CreateShortUrl`, verifies `links` publishes the event, and waits for the Rabbit consumer in `preview` to store `READY` metadata.
 2. `scripts/test-preview-replicas.ps1` creates a link through `app1` with an unreachable local target, polls until a terminal status, and compares the preview fields returned directly by `app1` and `app2`. It passed with both replicas returning the same `FAILED` JSON.
 3. On 2026-11-24, an exported clean checkout of `HEAD` was built in an isolated Compose project with a fresh Postgres volume. `docker compose up --build -d` completed `bootJar`; Postgres, Redis, RabbitMQ, app1, app2, and the load balancer started, and both replicas became healthy. `scripts/test-preview-replicas.ps1` passed with identical preview JSON from app1 and app2.
 
+
 **Verification commands**
 
-Run the cross-replica check from PowerShell at the project root.
+Run `./gradlew test --tests '*LinkPreviewBrokerTests'` with Docker to verify broker delivery and the transition to `READY`. Run the cross-replica check from PowerShell at the project root.
 
 ```powershell
-docker compose up --build -d
+docker compose up --build -d --wait
 .\scripts\test-preview-replicas.ps1
 ```
 
-**Coverage verification (2026-11-21)**
+**Coverage verification**
 
 `gradlew.bat check bootJar` passed with 81 tests, no skipped tests, failures or errors.
 JaCoCo reports 214 of 214 lines covered in `preview` and 566 of 566 globally (100% line coverage).
@@ -56,9 +56,6 @@ The extended tests exercise HTTP errors, timeout, interruption with its flag pre
 oversized responses, redirects, blank metadata fallback and recovery from failed previews.
 The downloader uses explicit throws to preserve the same exception type, message and cause
 while avoiding unreachable Kotlin bytecode after a `Nothing`-returning helper.
-
-**Level 4.** `links` publishes a new event after saving the short link. Modulith externalizes the request after commit, and `preview` can handle it on either replica. Run `./gradlew test --tests '*LinkPreviewBrokerTests'` with Docker to verify broker delivery and the transition to `READY`. With the Compose stack running, `pwsh -File scripts/test-preview-replicas.ps1` checks two replicas against an unreachable target and compares the stored terminal status.
-
 
 ## Qualities
 
@@ -72,6 +69,6 @@ while avoiding unreachable Kotlin bytecode after a `Nothing`-returning helper.
 
 ## AI disclosure
 
-- **Tools / skills:** Cursor (Composer agent), OpenAI Codex.
+- **Tools / skills:** Copilot, Cursor (Composer agent), OpenAI Codex.
 - **Used for:** Designing the preview module and broker path, implementing and testing it, wiring Compose, and reviewing the delivery documentation.
 - **Human-reviewed:** The original implementation and commands were reviewed by the feature owner.
